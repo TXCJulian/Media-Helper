@@ -843,6 +843,29 @@ def test_jobs_list_is_empty_initially(client):
     assert client.get("/api/encoder/jobs").json() == []
 
 
+def test_jobs_list_keeps_a_pending_job_buried_under_skipped_rows(client):
+    """Regression: a re-evaluate-all writes hundreds of `skipped` rows, newer
+    than any job awaiting approval. The list (and the SSE snapshot, which uses
+    the same query) was a newest-200 window, so those jobs vanished from the
+    GUI while still blocking reprocessing as "an active job already exists"."""
+    store = routes_mod.get_store()
+    pending = store.create_job("/media3/Movies/Old (2001)/Old (2001).mkv")
+    store.set_stage(pending.id, "pending")
+    with store._lock:
+        store._conn.execute(
+            "UPDATE jobs SET created_at = '2026-01-01 00:00:00' WHERE id = ?",
+            (pending.id,),
+        )
+        store._conn.commit()
+    for i in range(250):
+        job = store.create_job(f"/media3/Movies/Skip {i}.mkv")
+        store.set_stage(job.id, "skipped")
+
+    ids = [j["job_id"] for j in client.get("/api/encoder/jobs").json()]
+
+    assert pending.id in ids
+
+
 def test_directories_hide_trickplay_and_top_level_music(client, monkeypatch, tmp_path):
     base = tmp_path / "media"
     (base / "Movies").mkdir(parents=True)

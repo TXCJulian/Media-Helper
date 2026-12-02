@@ -322,9 +322,10 @@ async def lifespan(app: FastAPI):
                 valid_extensions=VALID_VIDEO_EXT,
                 validate_paths=encoder_routes._validate_watch_paths,
             )
-            active = {
-                j.remote_job_id for j in encoder_store.list_jobs() if j.remote_job_id
-            }
+            # Unwindowed: list_jobs() caps at the newest 200 rows, and a
+            # re-evaluate-all adds hundreds of skipped rows, so a live encode
+            # could fall outside it and have its partial swept as an orphan.
+            active = encoder_store.remote_job_ids()
             for watch_path in encoder_runtime.watch_paths:
                 sweep_orphans(watch_path, active)
             encoder_queue.start()

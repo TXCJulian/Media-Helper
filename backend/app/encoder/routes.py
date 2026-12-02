@@ -869,7 +869,7 @@ def reprocess_all_status() -> dict:
 
 @router.get("/jobs")
 def list_jobs() -> list[dict]:
-    return [job_to_payload(j) for j in get_store().list_jobs()]
+    return [job_to_payload(j) for j in get_store().list_display_jobs()]
 
 
 @router.post("/jobs/{job_id}/reprocess", response_model=None)
@@ -1018,7 +1018,7 @@ async def events() -> StreamingResponse:
             # A connection always starts with one authoritative snapshot,
             # including an empty one. This gives clients a liveness frame and
             # lets reconnects remove jobs that were purged while offline.
-            jobs = await asyncio.to_thread(store.list_jobs)
+            jobs = await asyncio.to_thread(store.list_display_jobs)
             snapshot = {
                 "type": "snapshot",
                 "jobs": [job_to_payload(job) for job in jobs],

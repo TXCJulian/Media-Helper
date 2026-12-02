@@ -370,3 +370,144 @@ def test_create_job_commits_both_rows_together(tmp_path):
         }
     finally:
         reopened.close()
+
+
+def _age(store, job_id, created_at):
+    with store._lock:
+        store._conn.execute(
+            "UPDATE jobs SET created_at = ?, updated_at = ? WHERE id = ?",
+            (created_at, created_at, job_id),
+        )
+        store._conn.commit()
+
+
+def test_display_jobs_keep_old_active_jobs_behind_a_flood_of_skips(store):
+    """A re-evaluate-all writes one `skipped` row per unmatched file. Those
+    rows are newer than every job awaiting approval, so a newest-N window
+    pushed the pending jobs out of the GUI snapshot even though they still
+    held the active-source slot -- the file looked like it had no job, yet
+    reprocessing it reported "an active job already exists"."""
+    pending = store.create_job("/media/Movies/old.mkv")
+    store.set_stage(pending.id, "pending")
+    _age(store, pending.id, "2026-01-01 00:00:00")
+    for i in range(30):
+        skipped = store.create_job(f"/media/Movies/skip{i}.mkv")
+        store.set_stage(skipped.id, "skipped")
+
+    ids = [j.id for j in store.list_display_jobs(history_limit=10)]
+
+    assert pending.id in ids
+
+
+def test_display_jobs_history_is_not_crowded_out_by_skips(store):
+    done = store.create_job("/media/Movies/done.mkv")
+    store.set_stage(done.id, "done")
+    _age(store, done.id, "2026-01-01 00:00:00")
+    for i in range(30):
+        skipped = store.create_job(f"/media/Movies/skip{i}.mkv")
+        store.set_stage(skipped.id, "skipped")
+
+    jobs = store.list_display_jobs(history_limit=10)
+
+    assert [j.id for j in jobs] == [done.id]
+
+
+def test_display_jobs_limit_history_but_never_active_jobs(store):
+    active = []
+    for i in range(3):
+        job = store.create_job(f"/media/Movies/active{i}.mkv")
+        store.set_stage(job.id, "pending")
+        _age(store, job.id, f"2026-01-01 00:00:0{i}")
+        active.append(job.id)
+    history = []
+    for i in range(5):
+        job = store.create_job(f"/media/Movies/done{i}.mkv")
+        store.set_stage(job.id, "done")
+        _age(store, job.id, f"2026-02-01 00:00:0{i}")
+        history.append(job.id)
+
+    ids = [j.id for j in store.list_display_jobs(history_limit=2)]
+
+    assert ids == [history[4], history[3], active[2], active[1], active[0]]
+
+
+def test_remote_job_ids_are_not_limited_to_a_window(store):
+    """The startup orphan sweep deletes partial outputs whose remote id is not
+    listed; a windowed list would make a buried live encode look orphaned."""
+    job = store.create_job("/media/Movies/encoding.mkv")
+    store.set_remote_job(job.id, "remote-1")
+    _age(store, job.id, "2026-01-01 00:00:00")
+    for i in range(5):
+        store.create_job(f"/media/Movies/other{i}.mkv")
+
+    assert "remote-1" in store.remote_job_ids()
+    assert len(store.list_jobs(limit=2)) == 2  # the old window really excludes it
+
+
+def test_skipping_a_file_replaces_its_older_skipped_rows(store):
+    """Every re-evaluate-all re-skips every unmatched file. Keeping one row per
+    run grew the table by the library size each time (1747 rows for 593 files
+    in prod); only the latest decision per file is worth keeping."""
+    path = "/media/Movies/x.mkv"
+    first = store.create_job(path)
+    store.set_stage(first.id, "skipped")
+    second = store.create_job(path)
+    store.set_stage(second.id, "skipped")
+
+    assert [j.id for j in store.list_jobs()] == [second.id]
+
+
+def test_skipping_keeps_other_stages_and_other_files(store):
+    path = "/media/Movies/x.mkv"
+    done = store.create_job(path)
+    store.set_stage(done.id, "done")
+    other = store.create_job("/media/Movies/y.mkv")
+    store.set_stage(other.id, "skipped")
+    skipped = store.create_job(path)
+    store.set_stage(skipped.id, "skipped")
+
+    assert {j.id for j in store.list_jobs()} == {done.id, other.id, skipped.id}
+
+
+def test_dedupe_skipped_rows_keeps_the_newest_per_file(store):
+    """One-off cleanup for databases that accumulated duplicates before
+    set_stage started replacing them."""
+    path = "/media/Movies/x.mkv"
+    ids = []
+    for created in ("2026-01-01 00:00:00", "2026-01-02 00:00:00", "2026-01-03 00:00:00"):
+        job = store.create_job(path)
+        with store._lock:  # bypass set_stage's dedupe to model legacy rows
+            store._conn.execute(
+                "UPDATE jobs SET stage = 'skipped', created_at = ? WHERE id = ?",
+                (created, job.id),
+            )
+            store._conn.commit()
+        ids.append(job.id)
+    keep = store.create_job("/media/Movies/y.mkv")
+    store.set_stage(keep.id, "skipped")
+
+    assert store.dedupe_skipped() == 2
+    assert {j.id for j in store.list_jobs()} == {ids[2], keep.id}
+
+
+def test_opening_the_store_dedupes_legacy_skipped_rows(tmp_path):
+    db = str(tmp_path / "encoder.db")
+    store = EncoderStore(db)
+    path = "/media/Movies/x.mkv"
+    ids = []
+    for created in ("2026-01-01 00:00:00", "2026-01-02 00:00:00"):
+        job = store.create_job(path)
+        with store._lock:
+            store._conn.execute(
+                "UPDATE jobs SET stage = 'skipped', created_at = ? WHERE id = ?",
+                (created, job.id),
+            )
+            store._conn.commit()
+        ids.append(job.id)
+    store.close()
+
+    reopened = EncoderStore(db)
+    try:
+        assert [j.id for j in reopened.list_jobs()] == [ids[1]]
+    finally:
+        reopened.close()
