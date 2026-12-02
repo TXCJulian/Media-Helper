@@ -166,6 +166,11 @@ class EncoderStore:
                 "UPDATE jobs SET eta_seconds = NULL WHERE eta_seconds IS NOT NULL"
             )
             self._conn.commit()
+        # Duplicate skipped rows from before set_stage replaced them. VACUUM
+        # only when something was deleted: it rewrites the whole file.
+        if self.dedupe_skipped():
+            with self._lock:
+                self._conn.execute("VACUUM")
 
     def close(self) -> None:
         with self._lock:
@@ -236,6 +241,45 @@ class EncoderStore:
             ).fetchall()
         return [_to_job(r) for r in rows]
 
+    def list_display_jobs(self, history_limit: int = 200) -> list[Job]:
+        """Jobs the GUI shows: every active job plus recent visible history.
+
+        Not a newest-N window over all rows. A re-evaluate-all writes one
+        `skipped` row per unmatched file -- hundreds per run -- and those are
+        newer than every job still awaiting approval. A plain window pushed
+        those jobs out of the snapshot while they still held the active-source
+        slot, so the GUI showed nothing and reprocessing the file reported that
+        an active job already exists.
+
+        Active jobs are therefore never limited (the active-source index bounds
+        them to one per file), and the history window skips `skipped` rows,
+        which the GUI does not render anyway.
+        """
+        terminal = ",".join("?" * len(TERMINAL_STAGES))
+        history = tuple(s for s in TERMINAL_STAGES if s != "skipped")
+        visible = ",".join("?" * len(history))
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT * FROM ("
+                f"  SELECT *, rowid AS _rid FROM jobs WHERE stage NOT IN ({terminal})"
+                f"  UNION ALL"
+                f"  SELECT * FROM ("
+                f"    SELECT *, rowid AS _rid FROM jobs WHERE stage IN ({visible})"
+                f"    ORDER BY created_at DESC, rowid DESC LIMIT ?"
+                f"  )"
+                f") ORDER BY created_at DESC, _rid DESC",
+                (*TERMINAL_STAGES, *history, history_limit),
+            ).fetchall()
+        return [_to_job(r) for r in rows]
+
+    def remote_job_ids(self) -> set[str]:
+        """Every recorded remote job id, unwindowed (see the orphan sweep)."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT remote_job_id FROM jobs WHERE remote_job_id IS NOT NULL"
+            ).fetchall()
+        return {r["remote_job_id"] for r in rows}
+
     def set_stage(
         self,
         job_id: str,
@@ -245,9 +289,54 @@ class EncoderStore:
     ) -> None:
         if stage not in STAGES:
             raise ValueError(f"Unknown stage: {stage}")
+        if stage == "skipped":
+            self._set_skipped(job_id, error, error_code)
+            return
         self._update(
             job_id, stage=stage, error=error, error_code=error_code, eta_seconds=None
         )
+
+    def _set_skipped(
+        self, job_id: str, error: str | None, error_code: str | None
+    ) -> None:
+        """Mark *job_id* skipped and drop that file's older skipped rows.
+
+        A re-evaluate-all re-skips every unmatched file, so keeping one row per
+        run grew the table by the size of the library each time while only the
+        latest decision per file means anything. Done in one transaction so a
+        file never ends up with zero skipped rows or two.
+        """
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE jobs SET stage = 'skipped', error = ?, error_code = ?, "
+                "eta_seconds = NULL, updated_at = datetime('now') WHERE id = ?",
+                (error, error_code, job_id),
+            )
+            self._conn.execute(
+                "DELETE FROM jobs WHERE stage = 'skipped' AND id != ? "
+                "AND original_kept_path IS NULL "
+                "AND source_path = (SELECT source_path FROM jobs WHERE id = ?)",
+                (job_id, job_id),
+            )
+
+    def dedupe_skipped(self) -> int:
+        """Delete all but the newest skipped row per file; return the count.
+
+        Cleans up databases that accumulated duplicates before `set_stage`
+        started replacing them. Idempotent, so it is safe to run every start.
+        """
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "DELETE FROM jobs WHERE stage = 'skipped' "
+                "AND original_kept_path IS NULL AND EXISTS ("
+                "  SELECT 1 FROM jobs AS newer "
+                "  WHERE newer.stage = 'skipped' "
+                "  AND newer.source_path = jobs.source_path "
+                "  AND (newer.created_at > jobs.created_at OR "
+                "       (newer.created_at = jobs.created_at "
+                "        AND newer.rowid > jobs.rowid)))"
+            )
+        return cur.rowcount
 
     def set_progress(
         self, job_id: str, pct: float, eta_seconds: int | None = None
