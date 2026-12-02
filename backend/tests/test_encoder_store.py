@@ -511,3 +511,69 @@ def test_opening_the_store_dedupes_legacy_skipped_rows(tmp_path):
         assert [j.id for j in reopened.list_jobs()] == [ids[1]]
     finally:
         reopened.close()
+
+
+def test_skip_dedupe_never_deletes_a_row_holding_a_retained_original(store):
+    """`original_kept_path` is the only pointer to a preserved original;
+    deleting its row would leak that file in the holding area forever."""
+    path = "/media/Movies/x.mkv"
+    holder = store.create_job(path)
+    store.set_stage(holder.id, "skipped")
+    store.set_retention(holder.id, "/holding/x.mkv", 1e12)
+    _age(store, holder.id, "2026-01-01 00:00:00")
+
+    newer = store.create_job(path)
+    store.set_stage(newer.id, "skipped")
+    assert store.dedupe_skipped() == 0
+
+    assert {j.id for j in store.list_jobs()} == {holder.id, newer.id}
+
+
+def test_failed_vacuum_does_not_break_opening_the_store(tmp_path, monkeypatch):
+    db = str(tmp_path / "encoder.db")
+    store = EncoderStore(db)
+    for created in ("2026-01-01 00:00:00", "2026-01-02 00:00:00"):
+        job = store.create_job("/media/Movies/x.mkv")
+        with store._lock:
+            store._conn.execute(
+                "UPDATE jobs SET stage = 'skipped', created_at = ? WHERE id = ?",
+                (created, job.id),
+            )
+            store._conn.commit()
+    store.close()
+
+    real_connect = sqlite3.connect
+
+    class NoVacuum:
+        def __init__(self, conn):
+            self._c = conn
+
+        def execute(self, sql, *args):
+            if sql.strip().upper() == "VACUUM":
+                raise sqlite3.OperationalError("database or disk is full")
+            return self._c.execute(sql, *args)
+
+        def __getattr__(self, name):
+            return getattr(self._c, name)
+
+        def __setattr__(self, name, value):
+            if name == "_c":
+                object.__setattr__(self, name, value)
+            else:
+                setattr(self._c, name, value)
+
+        def __enter__(self):
+            return self._c.__enter__()
+
+        def __exit__(self, *exc):
+            return self._c.__exit__(*exc)
+
+    monkeypatch.setattr(
+        "app.encoder.store.sqlite3.connect",
+        lambda *a, **k: NoVacuum(real_connect(*a, **k)),
+    )
+    reopened = EncoderStore(db)
+    try:
+        assert len(reopened.list_jobs()) == 1
+    finally:
+        reopened.close()

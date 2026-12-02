@@ -9,6 +9,7 @@ matters far more here than for a download that can simply be re-fetched.
 """
 
 import json
+import logging
 import math
 import os
 import sqlite3
@@ -21,6 +22,8 @@ from typing import Any
 from app.encoder.presets import NamedPreset
 from app.encoder.rules import Condition, Rule
 from app.encoder.swap import purge_original
+
+logger = logging.getLogger(__name__)
 
 STAGES = frozenset(
     {
@@ -168,9 +171,14 @@ class EncoderStore:
             self._conn.commit()
         # Duplicate skipped rows from before set_stage replaced them. VACUUM
         # only when something was deleted: it rewrites the whole file.
+        # A failed VACUUM (disk full, I/O error) only forfeits reclaimed space;
+        # the dedupe has already committed, so it must not take the encoder down.
         if self.dedupe_skipped():
-            with self._lock:
-                self._conn.execute("VACUUM")
+            try:
+                with self._lock:
+                    self._conn.execute("VACUUM")
+            except sqlite3.Error:
+                logger.warning("VACUUM after skipped-row dedupe failed", exc_info=True)
 
     def close(self) -> None:
         with self._lock:
@@ -305,6 +313,9 @@ class EncoderStore:
         run grew the table by the size of the library each time while only the
         latest decision per file means anything. Done in one transaction so a
         file never ends up with zero skipped rows or two.
+
+        No `deleted` events are published for the removed rows on purpose: the
+        GUI never renders skipped jobs, and the next snapshot drops them.
         """
         with self._lock, self._conn:
             self._conn.execute(
