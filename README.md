@@ -782,4 +782,22 @@ For a shared-group NAS with setgid media directories, newly created entries prod
 - TV Shows: Check TMDB language setting
 - The code normalizes umlauts automatically (ä→ae, ö→oe, ü→ue)
 
+## License and container notices
+
+Media-Helper's own source code is licensed under MIT (`LICENSE`). The
+published backend and frontend images contain separately licensed packages;
+their image-specific notices and available license texts are included in each
+image. In a running container, the backend notices are under
+`/usr/share/licenses/media-helper/`; the frontend notices are served from
+`/THIRD_PARTY_NOTICES.md` and `/third-party-licenses/`.
+
+The backend image includes Mutagen (GPL-2.0-or-later) and an FFmpeg build whose
+license depends on the installed package and build configuration. Before
+redistributing an image, retain its generated license files and identify the
+matching source using the version and build configuration recorded in its
+license directory. See the [third-party notice summary](backend/THIRD_PARTY_NOTICES.md).
+The backend's exact Python dependency versions are pinned with hashes in
+[`backend/requirements.lock`](backend/requirements.lock); regenerate it after
+editing `backend/requirements.txt`.
+
 ---

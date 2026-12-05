@@ -10,12 +10,23 @@ RUN npm ci
 # Quellcode kopieren und Production-Build erzeugen
 COPY . .
 RUN npm run build
+RUN node scripts/collect-licenses.mjs /app/dist/third-party-licenses
 
 # 2. Runtime Stage
 FROM nginx:1.29-alpine-slim
 
+LABEL org.opencontainers.image.source="https://github.com/TXCJulian/Media-Helper" \
+      org.opencontainers.image.documentation="https://github.com/TXCJulian/Media-Helper/blob/master/frontend/THIRD_PARTY_NOTICES.md"
+
+RUN mkdir -p /usr/share/licenses/media-helper/system \
+    && find /usr/share/licenses -mindepth 1 -maxdepth 1 ! -name media-helper \
+       -exec cp -a {} /usr/share/licenses/media-helper/system/ \; \
+    && apk info -vv > /usr/share/licenses/media-helper/system/apk-packages.txt
+
 # Statische Dateien aus dem Builder-Image übernehmen
 COPY --from=builder /app/dist /usr/share/nginx/html
+COPY LICENSE /usr/share/nginx/html/LICENSE
+COPY THIRD_PARTY_NOTICES.md /usr/share/nginx/html/THIRD_PARTY_NOTICES.md
 
 # Eigene Nginx-Konfiguration, die auf Port 3000 lauscht
 COPY nginx-app.conf /etc/nginx/conf.d/default.conf
