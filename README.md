@@ -516,7 +516,7 @@ The rule engine evaluates an ordered list of AND'ed conditions against probed fi
 ```bash
 # Backend (with auto-reload)
 cd backend
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.lock   # pinned versions, same as CI and the image
 uvicorn app.main:app --reload --port 8000
 
 # Frontend (dev server with HMR, proxies API to localhost:8000)
@@ -613,7 +613,8 @@ Media-Helper/
 │   │       └── events.py               # SSE job event broadcaster
 │   ├── tests/                          # pytest test suite (incl. hwaccel + audio-only transcode)
 │   ├── Dockerfile
-│   └── requirements.txt
+│   ├── requirements.txt                # Dependency ranges (source for the lock)
+│   └── requirements.lock               # Hashed pins installed by CI and the image
 ├── frontend/
 │   ├── src/
 │   │   ├── App.tsx                     # Main app + routing
@@ -789,7 +790,8 @@ published backend and frontend images contain separately licensed packages;
 their image-specific notices and available license texts are included in each
 image. In a running container, the backend notices are under
 `/usr/share/licenses/media-helper/`; the frontend notices are served from
-`/THIRD_PARTY_NOTICES.md` and `/third-party-licenses/`.
+`/THIRD_PARTY_NOTICES.md` and `/third-party-licenses/PACKAGE-LICENSES.md`
+(package license texts sit beside it in `/third-party-licenses/`).
 
 The backend image includes Mutagen (GPL-2.0-or-later) and an FFmpeg build whose
 license depends on the installed package and build configuration. Before

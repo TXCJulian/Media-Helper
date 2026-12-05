@@ -7,7 +7,7 @@ image at `/LICENSE`.
 The frontend image includes bundled React and other npm packages. Their exact
 versions, declared license identifiers, and any license text shipped with
 those packages are generated into `/third-party-licenses/` during the image
-build. The package inventory is built from the locked `package-lock.json` via
+build; the inventory is `/third-party-licenses/PACKAGE-LICENSES.md`. The package inventory is built from the locked `package-lock.json` via
 `npm ci`; retain that directory when copying or redistributing the image.
 
 The final nginx/Alpine image's package license files and installed package

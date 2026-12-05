@@ -26,16 +26,30 @@ COPY requirements.lock .
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 
 COPY collect_licenses.py /usr/local/bin/collect_licenses.py
-RUN python /usr/local/bin/collect_licenses.py /usr/share/licenses/media-helper/python \
-    && mkdir -p /usr/share/licenses/media-helper/system \
-    && find /usr/share/doc -mindepth 2 -maxdepth 2 -type f -name copyright \
-       -exec sh -c 'for file do package=${file#/usr/share/doc/}; package=${package%/copyright}; mkdir -p "/usr/share/licenses/media-helper/system/$package"; cp "$file" "/usr/share/licenses/media-helper/system/$package/copyright"; done' sh {} + \
-    && dpkg-query -W -f='${binary:Package} ${Version}\n' > /usr/share/licenses/media-helper/system/PACKAGES.txt \
-    && { \
-         echo "FFmpeg version:"; ffmpeg -version; \
-         echo; echo "FFmpeg build configuration:"; ffmpeg -buildconf; \
-         echo; echo "Installed FFmpeg packages:"; dpkg-query -W -f='${binary:Package} ${Version}\n' '*ffmpeg*' 2>/dev/null || true; \
-       } > /usr/share/licenses/media-helper/ffmpeg-build.txt
+# set -e makes a missing ffmpeg or copyright copy fail the build instead of
+# shipping an incomplete inventory. Copyright files are looked up per installed
+# package and copied with -L, because many lib* packages symlink their
+# /usr/share/doc/<pkg> directory (or the copyright file) to another package's.
+RUN set -e; \
+    licenses=/usr/share/licenses/media-helper; \
+    python /usr/local/bin/collect_licenses.py "$licenses/python"; \
+    mkdir -p "$licenses/system"; \
+    dpkg-query -W -f='${binary:Package}\n' | while read -r package; do \
+      name=${package%%:*}; \
+      if [ -e "/usr/share/doc/$name/copyright" ]; then \
+        mkdir -p "$licenses/system/$name"; \
+        cp -L "/usr/share/doc/$name/copyright" "$licenses/system/$name/copyright"; \
+      fi; \
+    done; \
+    dpkg-query -W -f='${binary:Package} ${Version}\n' > "$licenses/system/PACKAGES.txt"; \
+    { \
+      echo "FFmpeg version:"; ffmpeg -version; \
+      echo; echo "FFmpeg build configuration:"; ffmpeg -buildconf; \
+      echo; echo "Installed FFmpeg packages:"; \
+      dpkg-query -W -f='${db:Status-Status} ${binary:Package} ${Version}\n' \
+        '*ffmpeg*' 'libav*' 'libsw*' 'libpostproc*' 2>/dev/null \
+        | awk '$1 == "installed" { print $2, $3 }'; \
+    } > "$licenses/ffmpeg-build.txt"
 
 COPY app/ app/
 COPY dependencies/.env.example dependencies/.env.example

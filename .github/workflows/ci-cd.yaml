@@ -54,6 +54,21 @@ jobs:
           pip install --require-hashes -r requirements.lock
           pip install pytest
 
+      # The image installs only from requirements.lock. With the lock installed,
+      # resolving requirements.txt must need nothing new; otherwise a range was
+      # changed (or a dependency added) without regenerating the lock.
+      - name: Check requirements.lock matches requirements.txt
+        run: |
+          pip install --dry-run --quiet --report "$RUNNER_TEMP/lock-check.json" -r requirements.txt
+          python - "$RUNNER_TEMP/lock-check.json" <<'EOF'
+          import json, sys
+          report = json.load(open(sys.argv[1]))
+          stale = [f"{i['metadata']['name']} {i['metadata']['version']}" for i in report["install"]]
+          if stale:
+              print("requirements.txt needs packages the lock does not provide:", *stale, sep="\n  ")
+              sys.exit("Regenerate backend/requirements.lock (see the command in requirements.txt).")
+          EOF
+
       - name: Run backend tests
         run: python -m pytest
 
