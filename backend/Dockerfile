@@ -29,12 +29,12 @@ COPY collect_licenses.py /usr/local/bin/collect_licenses.py
 RUN python /usr/local/bin/collect_licenses.py /usr/share/licenses/media-helper/python \
     && mkdir -p /usr/share/licenses/media-helper/system \
     && find /usr/share/doc -mindepth 2 -maxdepth 2 -type f -name copyright \
-       -exec sh -c 'for file do package=$${file#/usr/share/doc/}; package=$${package%/copyright}; mkdir -p "/usr/share/licenses/media-helper/system/$$package"; cp "$$file" "/usr/share/licenses/media-helper/system/$$package/copyright"; done' sh {} + \
-    && dpkg-query -W -f='$${binary:Package} $${Version}\n' > /usr/share/licenses/media-helper/system/PACKAGES.txt \
+       -exec sh -c 'for file do package=${file#/usr/share/doc/}; package=${package%/copyright}; mkdir -p "/usr/share/licenses/media-helper/system/$package"; cp "$file" "/usr/share/licenses/media-helper/system/$package/copyright"; done' sh {} + \
+    && dpkg-query -W -f='${binary:Package} ${Version}\n' > /usr/share/licenses/media-helper/system/PACKAGES.txt \
     && { \
          echo "FFmpeg version:"; ffmpeg -version; \
          echo; echo "FFmpeg build configuration:"; ffmpeg -buildconf; \
-         echo; echo "Installed FFmpeg packages:"; dpkg-query -W -f='$${binary:Package} $${Version}\n' '*ffmpeg*' 2>/dev/null || true; \
+         echo; echo "Installed FFmpeg packages:"; dpkg-query -W -f='${binary:Package} ${Version}\n' '*ffmpeg*' 2>/dev/null || true; \
        } > /usr/share/licenses/media-helper/ffmpeg-build.txt
 
 COPY app/ app/
