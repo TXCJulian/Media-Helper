@@ -38,7 +38,8 @@ async function walk(directory) {
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
     const packagePath = path.join(directory, entry.name)
-    if (entry.name === '.bin') continue
+    // Dot-directories (.bin, .vite, .cache, ...) are tool output, not packages.
+    if (entry.name.startsWith('.')) continue
 
     if (entry.name.startsWith('@')) {
       await walk(packagePath)
@@ -52,6 +53,10 @@ async function walk(directory) {
       await walk(packagePath)
       continue
     }
+
+    // A package.json with neither name nor version (e.g. {"type": "module"}
+    // marker files) does not describe an installed package.
+    if (!metadata.name && !metadata.version) continue
 
     const name = metadata.name ?? entry.name
     const version = metadata.version ?? 'unknown'
