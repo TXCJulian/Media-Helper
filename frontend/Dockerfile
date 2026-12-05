@@ -18,10 +18,11 @@ FROM nginx:1.29-alpine-slim
 LABEL org.opencontainers.image.source="https://github.com/TXCJulian/Media-Helper" \
       org.opencontainers.image.documentation="https://github.com/TXCJulian/Media-Helper/blob/master/frontend/THIRD_PARTY_NOTICES.md"
 
-RUN mkdir -p /usr/share/licenses/media-helper/system \
-    && find /usr/share/licenses -mindepth 1 -maxdepth 1 ! -name media-helper \
-       -exec cp -a {} /usr/share/licenses/media-helper/system/ \; \
-    && apk info -vv > /usr/share/licenses/media-helper/system/apk-packages.txt
+# Inventory of the Alpine runtime packages plus the license texts they declare
+# (bind-mounted, so the script and vendored texts are not left in a layer).
+RUN --mount=type=bind,source=scripts/collect-system-licenses.sh,target=/tmp/collect-system-licenses.sh \
+    --mount=type=bind,source=licenses/spdx,target=/tmp/spdx \
+    sh /tmp/collect-system-licenses.sh /tmp/spdx /usr/share/licenses/media-helper/system
 
 # Statische Dateien aus dem Builder-Image übernehmen
 COPY --from=builder /app/dist /usr/share/nginx/html

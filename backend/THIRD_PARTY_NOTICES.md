@@ -18,8 +18,8 @@ used by the image are recorded in `/usr/share/licenses/media-helper/ffmpeg-build
   <https://github.com/quodlibet/mutagen>; use the version in
   `python/PACKAGE-LICENSES.md` to identify the matching release. The image
   contains the package license text when supplied by the distribution.
-- **FFmpeg / Jellyfin FFmpeg** is installed from the distribution package
-  repository. FFmpeg may be GPL-covered depending on the enabled components.
+- **FFmpeg / Jellyfin FFmpeg** is installed as a package: on amd64 from
+  Jellyfin's apt repository (`jellyfin-ffmpeg7`), on ARM from Debian. FFmpeg may be GPL-covered depending on the enabled components.
   FFmpeg's licensing guidance is at <https://ffmpeg.org/legal.html>; Jellyfin
   FFmpeg source and license information is at
   <https://github.com/jellyfin/jellyfin-ffmpeg>. Use the version and build
