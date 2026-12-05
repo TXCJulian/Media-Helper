@@ -3,8 +3,7 @@
 [![Docker](https://img.shields.io/badge/docker-%230db7ed.svg?style=flat&logo=docker&logoColor=white)](https://www.docker.com/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![React](https://img.shields.io/badge/React-61DAFB?style=flat&logo=react&logoColor=black)](https://react.dev/)
-[![Jellyfin FFmpeg x64](https://img.shields.io/badge/Jellyfin%20FFmpeg-x64-00A4DC?style=flat)](https://github.com/jellyfin/jellyfin-ffmpeg)
-[![FFmpeg ARM](https://img.shields.io/badge/FFmpeg-ARM-007808?style=flat&logo=ffmpeg&logoColor=white)](https://www.ffmpeg.org/)
+[![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?style=flat&logo=ffmpeg&logoColor=white)](https://www.ffmpeg.org/)
 
 A media management tool for renaming TV shows, music files, transcribing lyrics, and cutting media.
 
@@ -182,7 +181,7 @@ the encoder and renamer to enable this field; older encoder builds remain compat
 - TMDB API (The Movie Database)
 - Mutagen (audio metadata)
 - ffmpeg (media cutting/transcoding)
-- Auto-detected FFmpeg hardware acceleration for cutter encoding (NVENC/QSV/AMF/VAAPI)
+- Auto-detected FFmpeg hardware acceleration for cutter encoding (NVENC/QSV/VAAPI; AMF when the FFmpeg on PATH supports it)
 - Watchdog (filesystem monitoring)
 
 **Frontend:**
@@ -200,7 +199,7 @@ the encoder and renamer to enable this field; older encoder builds remain compat
 - Nginx reverse proxy
 - Bridge network for service communication
 - Optional: NVIDIA or Intel Arc GPU service for lyrics transcription (AMD ROCm builds too but is untested; older NVIDIA Maxwell/Pascal/Volta cards are supported via the transcriber's `nvidia-legacy` backend; CPU fallback also available)
-- Cutter backend container uses Jellyfin FFmpeg build on amd64 for broader HW encoder availability
+- Backend container uses Debian's FFmpeg 7.1 with VAAPI drivers (Mesa; on amd64 also Intel iHD/i965 and the oneVPL runtime for QSV); NVENC uses the driver libraries mounted by the NVIDIA container toolkit
 
 ### Request Flow
 
@@ -793,8 +792,8 @@ image. In a running container, the backend notices are under
 `/THIRD_PARTY_NOTICES.md` and `/third-party-licenses/PACKAGE-LICENSES.md`
 (package license texts sit beside it in `/third-party-licenses/`).
 
-The backend image includes Mutagen (GPL-2.0-or-later) and an FFmpeg build whose
-license depends on the installed package and build configuration. Before
+The backend image includes Mutagen (GPL-2.0-or-later) and Debian's FFmpeg
+package (GPL build). Before
 redistributing an image, retain its generated license files and identify the
 matching source using the version and build configuration recorded in its
 license directory. See the [third-party notice summary](backend/THIRD_PARTY_NOTICES.md).

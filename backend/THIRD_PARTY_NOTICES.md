@@ -18,15 +18,15 @@ used by the image are recorded in `/usr/share/licenses/media-helper/ffmpeg-build
   <https://github.com/quodlibet/mutagen>; use the version in
   `python/PACKAGE-LICENSES.md` to identify the matching release. The image
   contains the package license text when supplied by the distribution.
-- **FFmpeg / Jellyfin FFmpeg** is installed as a package: on amd64 from
-  Jellyfin's apt repository (`jellyfin-ffmpeg7`), on ARM from Debian. FFmpeg may be GPL-covered depending on the enabled components.
-  FFmpeg's licensing guidance is at <https://ffmpeg.org/legal.html>; Jellyfin
-  FFmpeg source and license information is at
-  <https://github.com/jellyfin/jellyfin-ffmpeg>. Use the version and build
-  configuration recorded in the image to identify the matching source and
-  included codecs. Debian ARM images use Debian's FFmpeg package and source
-  at <https://sources.debian.org/src/ffmpeg/>; amd64 images use Jellyfin's
-  package and source repository.
+- **FFmpeg** is Debian's `ffmpeg` package on every architecture, built with
+  `--enable-gpl`, so the FFmpeg libraries are distributed under GPL-2.0 or
+  later. Its codec libraries (x264, x265, SVT-AV1, libvpx, ...) and the GPU
+  drivers (Mesa VAAPI drivers; on amd64 Intel's iHD/i965 VAAPI drivers and
+  the oneVPL runtime) are separate Debian packages, each with its copyright
+  file under `system/`. The version and build configuration are recorded in
+  `ffmpeg-build.txt`; the matching source for every Debian package is at
+  <https://sources.debian.org/> (or via `apt-get source <package>=<version>`).
+  FFmpeg's licensing guidance is at <https://ffmpeg.org/legal.html>.
 - **CPython** (the Python interpreter) is built from source by the base image
   rather than installed as an OS or pip package. Its version and PSF license
   text are recorded in `python/PACKAGE-LICENSES.md` and `python/CPython-<version>/`.

@@ -1,25 +1,23 @@
-FROM python:3.14-slim-bookworm
+FROM python:3.14-slim-trixie
 
 LABEL org.opencontainers.image.source="https://github.com/TXCJulian/Media-Helper" \
       org.opencontainers.image.documentation="https://github.com/TXCJulian/Media-Helper/blob/master/backend/THIRD_PARTY_NOTICES.md"
 
 WORKDIR /backend
 
+# Debian's FFmpeg on every architecture. It already includes the NVENC, QSV
+# and VAAPI encoders; the GPU user-space drivers are separate packages:
+# mesa-va-drivers (AMD and other Mesa GPUs via VAAPI) everywhere, plus on amd64
+# Intel's iHD (Broadwell and newer, incl. Arc) and i965 (older) VAAPI drivers
+# and the oneVPL runtime that QSV needs. NVENC loads the NVIDIA driver
+# libraries that the NVIDIA container toolkit mounts at runtime.
 RUN set -e; \
     apt-get update; \
-    apt-get install -y --no-install-recommends build-essential ca-certificates curl gnupg nodejs; \
+    gpu_packages="mesa-va-drivers"; \
     if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
-      curl -fsSL https://repo.jellyfin.org/jellyfin_team.gpg.key \
-        | gpg --dearmor -o /usr/share/keyrings/jellyfin.gpg; \
-      echo "deb [signed-by=/usr/share/keyrings/jellyfin.gpg] https://repo.jellyfin.org/debian bookworm main" \
-        > /etc/apt/sources.list.d/jellyfin.list; \
-      apt-get update; \
-      apt-get install -y --no-install-recommends jellyfin-ffmpeg7; \
-      ln -s /usr/lib/jellyfin-ffmpeg/ffmpeg /usr/local/bin/ffmpeg; \
-      ln -s /usr/lib/jellyfin-ffmpeg/ffprobe /usr/local/bin/ffprobe; \
-    else \
-      apt-get install -y --no-install-recommends ffmpeg; \
+      gpu_packages="$gpu_packages intel-media-va-driver i965-va-driver libmfx-gen1.2"; \
     fi; \
+    apt-get install -y --no-install-recommends build-essential ca-certificates curl nodejs ffmpeg $gpu_packages; \
     rm -rf /var/lib/apt/lists/*
 
 COPY requirements.lock .
@@ -45,9 +43,10 @@ RUN set -e; \
     { \
       echo "FFmpeg version:"; ffmpeg -version; \
       echo; echo "FFmpeg build configuration:"; ffmpeg -buildconf; \
-      echo; echo "Installed FFmpeg packages:"; \
+      echo; echo "Installed FFmpeg and GPU driver packages:"; \
       dpkg-query -W -f='${db:Status-Status} ${binary:Package} ${Version}\n' \
-        '*ffmpeg*' 'libav*' 'libsw*' 'libpostproc*' 2>/dev/null \
+        '*ffmpeg*' 'libav*' 'libsw*' 'libpostproc*' \
+        '*-va-driver*' 'mesa-va-drivers' 'libmfx*' 'libvpl*' 'libva*' 2>/dev/null \
         | awk '$1 == "installed" { print $2, $3 }'; \
     } > "$licenses/ffmpeg-build.txt"
 
