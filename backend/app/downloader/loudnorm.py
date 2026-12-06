@@ -1,8 +1,10 @@
-"""Pure helpers for two-pass EBU R128 loudness normalization (ffmpeg loudnorm).
+"""Pure helpers for two-pass EBU R128 loudness normalization.
 
-Pass 1 measures the file; pass 2 applies a single linear gain using those
-measurements, so the music is turned up or down evenly rather than being
-compressed on the fly (which single-pass loudnorm does and which can pump).
+Pass 1 measures the file with ffmpeg's loudnorm; pass 2 applies a single
+constant `volume` gain computed from those measurements, so the music is
+turned up or down evenly rather than being compressed on the fly (which
+single-pass loudnorm does, and loudnorm's "linear" mode silently falls back
+to, and which can pump).
 """
 
 import json
@@ -154,12 +156,17 @@ def parse_measurement(stderr: str) -> dict[str, str] | None:
 
 
 def normalize_filter(target: float, measured: dict[str, str]) -> str:
-    return (
-        f"{_base_filter(target)}"
-        f":measured_I={measured['input_i']}"
-        f":measured_TP={measured['input_tp']}"
-        f":measured_LRA={measured['input_lra']}"
-        f":measured_thresh={measured['input_thresh']}"
-        f":offset={measured['target_offset']}"
-        ":linear=true:print_format=summary"
-    )
+    """Pass-2 filter: one constant gain, so the music is never compressed.
+
+    loudnorm's own `linear=true` pass silently switches to dynamic mode when
+    the track's loudness range exceeds LRA or the needed boost would push
+    peaks past TP - exactly the wide-range and quiet-but-peaky theme songs
+    this exists for. A plain `volume` gain never does. Turning down is always
+    applied in full; a boost stops where peaks would pass TRUE_PEAK, so such
+    a track ends up a little quieter than the target rather than squashed.
+    """
+    gain = target - float(measured["input_i"])
+    if gain > 0:
+        headroom = max(TRUE_PEAK - float(measured["input_tp"]), 0.0)
+        gain = min(gain, headroom)
+    return f"volume={gain:.2f}dB"
