@@ -316,3 +316,141 @@ def test_flac_in_an_mp4_container_is_rejected_with_a_useful_message():
     assert "m4a" in message and "flac" in message
     # It has to say what to do instead, not just that it refused.
     assert ".flac" in message
+
+
+# --- loudness normalization -------------------------------------------------
+
+_MEASURE_STDERR = (
+    "[Parsed_loudnorm_0 @ 0x1]\n{\n"
+    ' "input_i" : "-9.52",\n "input_tp" : "0.31",\n "input_lra" : "5.10",\n'
+    ' "input_thresh" : "-19.80",\n "target_offset" : "0.12"\n}\n'
+)
+_SILENT_STDERR = (
+    '{"input_i" : "-inf", "input_tp" : "-inf", "input_lra" : "0.00",'
+    ' "input_thresh" : "-70.00", "target_offset" : "0.00"}'
+)
+
+
+def _adjacent(cmd, *pair):
+    return any(list(cmd[i : i + len(pair)]) == list(pair) for i in range(len(cmd)))
+
+
+def test_video_codec_with_loudness_reencodes_audio():
+    cmd = transcode.build_transcode_command(
+        "/in.mp4", "/out.mp4", "h264", audio_filter="loudnorm=X", sample_rate=44100
+    )
+    assert not _adjacent(cmd, "-c:a", "copy")
+    assert _adjacent(cmd, "-c:a", "aac")
+    assert _adjacent(cmd, "-af", "loudnorm=X")
+    assert _adjacent(cmd, "-ar", "44100")
+
+
+def test_audio_codec_with_loudness_keeps_encoder_and_sets_bitrate():
+    cmd = transcode.build_transcode_command(
+        "/in.webm", "/out.mp3", "mp3", audio_filter="loudnorm=X", sample_rate=44100
+    )
+    assert _adjacent(cmd, "-c:a", "libmp3lame")
+    assert _adjacent(cmd, "-b:a", "192k")
+    assert _adjacent(cmd, "-af", "loudnorm=X")
+
+
+def test_normalize_only_video_copies_video_stream():
+    cmd = transcode.build_transcode_command(
+        "/in.webm", "/out.webm", "", audio_filter="loudnorm=X", media_type="video",
+        sample_rate=48000,
+    )
+    assert _adjacent(cmd, "-c:v", "copy")
+    assert _adjacent(cmd, "-c:a", "libopus")
+    assert cmd[-1] == "/out.webm"
+
+
+def test_normalize_only_audio_drops_video():
+    cmd = transcode.build_transcode_command(
+        "/in.mp3", "/out.mp3", "auto", audio_filter="loudnorm=X", media_type="audio",
+        sample_rate=44100,
+    )
+    assert "-vn" in cmd
+    assert _adjacent(cmd, "-c:a", "libmp3lame")
+
+
+def test_auto_codec_without_filter_still_rejected():
+    with pytest.raises(ValueError):
+        transcode.build_transcode_command("/in.mp4", "/out.mp4", "")
+
+
+def _two_pass_popen(measure_stderr, calls):
+    def _fake_popen(cmd, **kwargs):
+        calls.append(cmd)
+        if len(calls) == 1:
+            kwargs["stderr"].write(measure_stderr)
+            kwargs["stderr"].flush()
+            return _fake_proc(["out_time_ms=5000000\n", "progress=end\n"])
+        return _fake_proc(["out_time_ms=5000000\n", "progress=end\n"])
+
+    return _fake_popen
+
+
+def test_transcode_file_two_pass_progress_and_filter():
+    seen: list[float] = []
+    calls: list[list[str]] = []
+    with patch.object(transcode, "probe_duration", return_value=10.0), patch.object(
+        transcode, "probe_sample_rate", return_value=44100
+    ), patch("subprocess.Popen", side_effect=_two_pass_popen(_MEASURE_STDERR, calls)):
+        wrote = transcode.transcode_file(
+            "/in.opus", "/out.opus", "", threading.Event(), seen.append,
+            loudness_target=-18.0, media_type="audio",
+        )
+
+    assert wrote is True
+    assert len(calls) == 2
+    assert calls[0][-3:] == ["-f", "null", "-"]
+    assert "measured_I=-9.52" in " ".join(calls[1])
+    assert _adjacent(calls[1], "-ar", "48000")  # opus output
+    # Measure pass fills 0-50, encode pass 50-100.
+    assert seen == pytest.approx([25.0, 50.0, 75.0, 100.0])
+
+
+def test_transcode_file_silent_normalize_only_returns_false(tmp_path):
+    dst = tmp_path / "out.mp3"
+    calls: list[list[str]] = []
+    with patch.object(transcode, "probe_duration", return_value=10.0), patch(
+        "subprocess.Popen", side_effect=_two_pass_popen(_SILENT_STDERR, calls)
+    ):
+        wrote = transcode.transcode_file(
+            "/in.mp3", str(dst), "auto", threading.Event(), lambda _: None,
+            loudness_target=-18.0, media_type="audio",
+        )
+
+    assert wrote is False
+    assert len(calls) == 1
+    assert not dst.exists()
+
+
+def test_transcode_file_silent_with_codec_encodes_without_filter():
+    calls: list[list[str]] = []
+    with patch.object(transcode, "probe_duration", return_value=10.0), patch.object(
+        transcode, "probe_sample_rate", return_value=44100
+    ), patch("subprocess.Popen", side_effect=_two_pass_popen(_SILENT_STDERR, calls)):
+        wrote = transcode.transcode_file(
+            "/in.webm", "/out.flac", "flac", threading.Event(), lambda _: None,
+            loudness_target=-18.0, media_type="audio",
+        )
+
+    assert wrote is True
+    assert len(calls) == 2
+    assert "loudnorm" not in " ".join(calls[1])
+
+
+def test_transcode_file_cancel_during_measure():
+    cancel = threading.Event()
+    cancel.set()
+    calls: list[list[str]] = []
+    with patch.object(transcode, "probe_duration", return_value=10.0), patch(
+        "subprocess.Popen", side_effect=_two_pass_popen(_MEASURE_STDERR, calls)
+    ):
+        with pytest.raises(transcode.TranscodeCancelled):
+            transcode.transcode_file(
+                "/in.mp3", "/out.mp3", "", cancel, lambda _: None,
+                loudness_target=-18.0, media_type="audio",
+            )
+    assert len(calls) == 1
