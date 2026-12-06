@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import DirectorySelect from '../ui/DirectorySelect'
 import FormSection from '../ui/FormSection'
 import SegmentedControl from '../ui/SegmentedControl'
 import StyledSelect from '../ui/StyledSelect'
+import ToggleSwitch from '../ui/ToggleSwitch'
 import type { DirectoryEntry, DownloadForm } from '@/types'
 
 const CONTAINERS: Record<string, { label: string; value: string }[]> = {
@@ -66,6 +67,43 @@ const AUDIO_QUALITY = [
   { label: '96kbps', value: '96kbps' },
   { label: 'Worst', value: 'worst' },
 ]
+
+/**
+ * Number field that keeps partial input ("", "-") local, so a half-typed
+ * value is never sent as 0 (which the backend would clamp to the loudest
+ * allowed target). Only a finite number reaches `onChange`.
+ */
+function LoudnessTargetInput({
+  value,
+  onChange,
+}: {
+  value: number
+  onChange: (n: number) => void
+}) {
+  const id = useId()
+  const [text, setText] = useState(String(value))
+  return (
+    <>
+      <label className="field-label" htmlFor={id}>
+        Target (LUFS)
+      </label>
+      <input
+        id={id}
+        type="number"
+        step="1"
+        min="-30"
+        max="-5"
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value)
+          const n = Number.parseFloat(e.target.value)
+          if (Number.isFinite(n)) onChange(n)
+        }}
+        className="input-field input-cyan"
+      />
+    </>
+  )
+}
 
 interface Props {
   form: DownloadForm
@@ -246,6 +284,28 @@ export default function DownloadOptions({
                       Re-encoding runs after the download and usually takes longer than the download
                       itself. Leave this on “No re-encode” unless you need a specific codec.
                     </p>
+                  )}
+                </div>
+              )}
+
+              {!isThumbnail && (
+                <div>
+                  <ToggleSwitch
+                    color="cyan"
+                    label="Normalize loudness"
+                    checked={form.normalize_loudness}
+                    onChange={(checked) => onChange({ normalize_loudness: checked })}
+                  />
+                  {form.normalize_loudness && (
+                    <div className="mt-2 sm:max-w-[50%]">
+                      <LoudnessTargetInput
+                        value={form.loudness_target}
+                        onChange={(n) => onChange({ loudness_target: n })}
+                      />
+                      <p className="mt-[0.35rem] text-[0.68rem] leading-snug text-[var(--text-tertiary)]">
+                        Brings every file to the same loudness. The audio will be re-encoded.
+                      </p>
+                    </div>
                   )}
                 </div>
               )}

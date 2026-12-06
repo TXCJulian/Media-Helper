@@ -33,6 +33,8 @@ const DEFAULT_FORM: Omit<DownloadForm, 'url'> = {
   custom_prefix: '',
   custom_filename: '',
   item_limit: 0,
+  normalize_loudness: false,
+  loudness_target: -18,
 }
 
 /**
@@ -49,6 +51,8 @@ const PERSISTED_KEYS = [
   'base',
   'output_dir',
   'auto_start',
+  'normalize_loudness',
+  'loudness_target',
 ] as const satisfies readonly (keyof Omit<DownloadForm, 'url'>)[]
 
 type PersistedSettings = Pick<DownloadForm, (typeof PERSISTED_KEYS)[number]>
@@ -112,6 +116,8 @@ export default function DownloaderPanel({
         base: form.base,
         output_dir: form.output_dir,
         auto_start: form.auto_start,
+        normalize_loudness: form.normalize_loudness,
+        loudness_target: form.loudness_target,
       }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
     }, 300)
@@ -124,6 +130,8 @@ export default function DownloaderPanel({
     form.base,
     form.output_dir,
     form.auto_start,
+    form.normalize_loudness,
+    form.loudness_target,
   ])
 
   const refreshStatus = useCallback(async () => {
