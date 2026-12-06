@@ -168,7 +168,7 @@ def _parse_ffmpeg_version(banner: str) -> str:
     """Pull the version token out of the first line of ``ffmpeg -version``.
 
     Jellyfin's build reports e.g. ``ffmpeg version 7.1.1-Jellyfin`` while a
-    distro build reports ``ffmpeg version 5.1.6-0+deb12u1``.
+    distro build reports ``ffmpeg version 7.1.6-0+deb13u1``.
     """
     for line in banner.splitlines():
         match = _FFMPEG_VERSION_RE.match(line.strip())

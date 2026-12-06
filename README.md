@@ -199,7 +199,7 @@ the encoder and renamer to enable this field; older encoder builds remain compat
 - Nginx reverse proxy
 - Bridge network for service communication
 - Optional: NVIDIA or Intel Arc GPU service for lyrics transcription (AMD ROCm builds too but is untested; older NVIDIA Maxwell/Pascal/Volta cards are supported via the transcriber's `nvidia-legacy` backend; CPU fallback also available)
-- Backend container uses Debian's FFmpeg 7.1 with VAAPI drivers (Mesa; on amd64 also Intel iHD/i965 and the oneVPL runtime for QSV); NVENC uses the driver libraries mounted by the NVIDIA container toolkit
+- Backend container uses Debian's FFmpeg 7.1 with VAAPI drivers (Mesa; on amd64 also Intel iHD/i965 and the oneVPL runtime for QSV); NVENC uses the driver libraries mounted by the NVIDIA container toolkit. QSV needs an Intel Gen12+ GPU (Tiger Lake or newer, Arc); older Intel iGPUs (Broadwell to Ice/Rocket Lake) and AMD GPUs encode via VAAPI
 
 ### Request Flow
 
@@ -515,8 +515,8 @@ The rule engine evaluates an ordered list of AND'ed conditions against probed fi
 ```bash
 # Backend (with auto-reload)
 cd backend
-pip install --require-hashes -r requirements.lock   # pinned versions, same as CI and the image
-uvicorn app.main:app --reload --port 8000
+uv sync --locked                 # pinned versions from uv.lock, same as CI and the image
+uv run uvicorn app.main:app --reload --port 8000
 
 # Frontend (dev server with HMR, proxies API to localhost:8000)
 cd frontend
@@ -612,8 +612,8 @@ Media-Helper/
 │   │       └── events.py               # SSE job event broadcaster
 │   ├── tests/                          # pytest test suite (incl. hwaccel + audio-only transcode)
 │   ├── Dockerfile
-│   ├── requirements.txt                # Dependency ranges (source for the lock)
-│   └── requirements.lock               # Hashed pins installed by CI and the image
+│   ├── pyproject.toml                  # Dependency ranges (uv project)
+│   └── uv.lock                         # Hashed pins installed by CI and the image
 ├── frontend/
 │   ├── src/
 │   │   ├── App.tsx                     # Main app + routing
@@ -798,7 +798,8 @@ redistributing an image, retain its generated license files and identify the
 matching source using the version and build configuration recorded in its
 license directory. See the [third-party notice summary](backend/THIRD_PARTY_NOTICES.md).
 The backend's exact Python dependency versions are pinned with hashes in
-[`backend/requirements.lock`](backend/requirements.lock); regenerate it after
-editing `backend/requirements.txt`.
+[`backend/uv.lock`](backend/uv.lock); run `uv lock` after editing
+`backend/pyproject.toml`. Dependabot (`.github/dependabot.yml`) opens PRs for
+Python (daily), npm, Docker base image and GitHub Actions updates (weekly).
 
 ---

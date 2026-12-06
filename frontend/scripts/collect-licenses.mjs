@@ -1,7 +1,6 @@
 import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-const root = path.resolve('node_modules')
 const output = path.resolve(process.argv[2] ?? 'dist/third-party-licenses')
 const packages = new Map()
 
@@ -27,75 +26,63 @@ function describeLicense(metadata) {
   return 'not declared'
 }
 
-async function walk(directory) {
-  let entries
+// Production packages only: package-lock.json marks packages reachable solely
+// through devDependencies (build and test tooling that never reaches dist/)
+// with `dev` or `devOptional`. Optional packages for other platforms are in
+// the lock but not installed, so they are skipped when their directory is absent.
+// Build tools whose own code ends up in dist/ although they are devDependencies:
+// Tailwind's generated CSS (preflight), Vite's module-preload polyfill, and
+// Rolldown's runtime helpers.
+const BUNDLED_BUILD_PACKAGES = new Set(['tailwindcss', 'vite', 'rolldown'])
+const lock = JSON.parse(await readFile('package-lock.json', 'utf8'))
+
+for (const [lockPath, entry] of Object.entries(lock.packages ?? {})) {
+  if (!lockPath || entry.link) continue
+  const bundledBuildTool = BUNDLED_BUILD_PACKAGES.has(lockPath.replace(/^node_modules\//, ''))
+  if ((entry.dev || entry.devOptional) && !bundledBuildTool) continue
+  const packagePath = path.resolve(lockPath)
+
+  let metadata
   try {
-    entries = await readdir(directory, { withFileTypes: true })
+    metadata = JSON.parse(await readFile(path.join(packagePath, 'package.json'), 'utf8'))
   } catch {
-    return
+    continue
   }
 
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue
-    const packagePath = path.join(directory, entry.name)
-    // Dot-directories (.bin, .vite, .cache, ...) are tool output, not packages.
-    if (entry.name.startsWith('.')) continue
+  const name = metadata.name ?? lockPath.split('node_modules/').at(-1)
+  const version = metadata.version ?? entry.version ?? 'unknown'
+  const key = `${name}@${version}`
+  if (packages.has(key)) continue
 
-    if (entry.name.startsWith('@')) {
-      await walk(packagePath)
-      continue
-    }
+  const license = describeLicense(metadata)
+  const slug = `${name.replaceAll('/', '__').replaceAll(/[^A-Za-z0-9._-]/g, '_')}-${version}`
+  const destination = path.join(output, slug)
+  const files = (await readdir(packagePath, { withFileTypes: true }))
+    .filter((file) => file.isFile() && isLicenseFile(file.name))
+    .map((file) => file.name)
+  const copied = []
 
-    let metadata
-    try {
-      metadata = JSON.parse(await readFile(path.join(packagePath, 'package.json'), 'utf8'))
-    } catch {
-      await walk(packagePath)
-      continue
-    }
-
-    // A package.json with neither name nor version (e.g. {"type": "module"}
-    // marker files) does not describe an installed package.
-    if (!metadata.name && !metadata.version) continue
-
-    const name = metadata.name ?? entry.name
-    const version = metadata.version ?? 'unknown'
-    const key = `${name}@${version}`
-    if (packages.has(key)) continue
-
-    const license = describeLicense(metadata)
-    const slug = `${name.replaceAll('/', '__').replaceAll(/[^A-Za-z0-9._-]/g, '_')}-${version}`
-    const destination = path.join(output, slug)
-    const files = (await readdir(packagePath, { withFileTypes: true }))
-      .filter((file) => file.isFile() && isLicenseFile(file.name))
-      .map((file) => file.name)
-    const copied = []
-
-    for (const filename of files) {
-      await mkdir(destination, { recursive: true })
-      await cp(path.join(packagePath, filename), path.join(destination, filename))
-      copied.push(`${slug}/${filename}`)
-    }
-
-    packages.set(key, {
-      name,
-      version,
-      license,
-      repository: metadata.repository?.url ?? metadata.homepage ?? '',
-      files: copied,
-    })
-
-    await walk(path.join(packagePath, 'node_modules'))
+  for (const filename of files) {
+    await mkdir(destination, { recursive: true })
+    await cp(path.join(packagePath, filename), path.join(destination, filename))
+    copied.push(`${slug}/${filename}`)
   }
+
+  packages.set(key, {
+    name,
+    version,
+    license,
+    repository: metadata.repository?.url ?? metadata.homepage ?? '',
+    files: copied,
+  })
 }
 
-await walk(root)
 await mkdir(output, { recursive: true })
 const rows = [...packages.values()].sort((a, b) => a.name.localeCompare(b.name))
 const lines = [
   '# npm package license inventory',
   '',
-  'Generated from installed package metadata during image build. License identifiers are package declarations; copied license files are authoritative.',
+  'Production npm packages (dependencies, not devDependencies) from package-lock.json, plus the build tools whose code is emitted into the bundle (tailwindcss, vite, rolldown), read from installed package metadata during image build. License identifiers are package declarations; copied license files are authoritative.',
   '',
 ]
 

@@ -1,3 +1,6 @@
+# uv is only used to export the lock; its image is a stage so Dependabot can bump it.
+FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
+
 FROM python:3.14-slim-trixie
 
 LABEL org.opencontainers.image.source="https://github.com/TXCJulian/Media-Helper" \
@@ -11,6 +14,10 @@ WORKDIR /backend
 # Intel's iHD (Broadwell and newer, incl. Arc) and i965 (older) VAAPI drivers
 # and the oneVPL runtime that QSV needs. NVENC loads the NVIDIA driver
 # libraries that the NVIDIA container toolkit mounts at runtime.
+# QSV therefore needs Intel Gen12+ (Tiger Lake, Alder Lake and newer, Arc):
+# Debian ships no legacy Media SDK runtime for Gen8-Gen11 (Broadwell to
+# Ice/Rocket Lake), and its iHD driver is built without the non-free kernels.
+# Those older iGPUs are detected as VAAPI instead and still encode on the GPU.
 RUN set -e; \
     apt-get update; \
     gpu_packages="mesa-va-drivers"; \
@@ -20,8 +27,13 @@ RUN set -e; \
     apt-get install -y --no-install-recommends build-essential ca-certificates curl nodejs ffmpeg $gpu_packages; \
     rm -rf /var/lib/apt/lists/*
 
-COPY requirements.lock .
-RUN pip install --no-cache-dir --require-hashes -r requirements.lock
+# Install exactly the versions (and hashes) in uv.lock. uv is bind-mounted only
+# for the export, so it does not end up in the image.
+COPY pyproject.toml uv.lock ./
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    uv export --frozen --no-dev --format requirements-txt --output-file /tmp/requirements.txt \
+    && pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt \
+    && rm /tmp/requirements.txt
 
 COPY collect_licenses.py /usr/local/bin/collect_licenses.py
 # set -e makes a missing ffmpeg or copyright copy fail the build instead of

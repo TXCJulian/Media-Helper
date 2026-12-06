@@ -4,9 +4,11 @@ The Media-Helper frontend is licensed under the MIT License; the complete
 text is provided in `LICENSE` beside this file. In the published frontend
 image it is at `/usr/share/nginx/html/LICENSE`, served at the URL `/LICENSE`.
 
-The frontend image includes bundled React and other npm packages. Their exact
-versions, declared license identifiers, and any license text shipped with
-those packages are generated during the image build into
+The frontend bundle contains code from the production npm packages (React,
+React DOM, scheduler) and from the build tools that emit code into it
+(Tailwind CSS, Vite, Rolldown). Their exact versions, declared license
+identifiers, and any license text shipped with those packages are generated
+during the image build into
 `/usr/share/nginx/html/third-party-licenses/`, served at the URL
 `/third-party-licenses/`; the inventory is `PACKAGE-LICENSES.md` in that
 directory. The package inventory is built from the locked `package-lock.json`
