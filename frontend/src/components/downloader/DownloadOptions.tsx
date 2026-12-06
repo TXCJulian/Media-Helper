@@ -68,10 +68,14 @@ const AUDIO_QUALITY = [
   { label: 'Worst', value: 'worst' },
 ]
 
+const LOUDNESS_MIN = -30
+const LOUDNESS_MAX = -5
+
 /**
- * Number field that keeps partial input ("", "-") local, so a half-typed
- * value is never sent as 0 (which the backend would clamp to the loudest
- * allowed target). Only a finite number reaches `onChange`.
+ * Number field that keeps partial or out-of-range input ("", "-", "-1",
+ * "18") local, so it never reaches the form. Only a target within
+ * [LOUDNESS_MIN, LOUDNESS_MAX] is sent; leaving the field snaps the text
+ * back to the last value that was.
  */
 function LoudnessTargetInput({
   value,
@@ -97,8 +101,11 @@ function LoudnessTargetInput({
         onChange={(e) => {
           setText(e.target.value)
           const n = Number.parseFloat(e.target.value)
-          if (Number.isFinite(n)) onChange(n)
+          // Only in-range values leave the field: backspacing "-18" passes
+          // through "-1", which the backend would clamp to the loudest -5.
+          if (Number.isFinite(n) && n >= LOUDNESS_MIN && n <= LOUDNESS_MAX) onChange(n)
         }}
+        onBlur={() => setText(String(value))}
         className="input-field input-cyan"
       />
     </>
