@@ -5,6 +5,15 @@ import tempfile
 import threading
 from collections.abc import Callable
 
+from app.downloader.loudnorm import (
+    audio_encoder_args,
+    build_measure_command,
+    encoder_args,
+    normalize_filter,
+    output_sample_rate,
+    parse_measurement,
+    probe_sample_rate,
+)
 from app.hwaccel import build_video_encode_args, get_hwaccel_input_args
 
 logger = logging.getLogger(__name__)
@@ -140,9 +149,27 @@ def probe_duration(path: str) -> float:
         return 0.0
 
 
-def build_transcode_command(src: str, dst: str, codec: str) -> list[str]:
+def build_transcode_command(
+    src: str,
+    dst: str,
+    codec: str,
+    *,
+    audio_filter: str | None = None,
+    media_type: str = "video",
+    sample_rate: int | None = None,
+) -> list[str]:
+    """ffmpeg command re-encoding `src` to `dst`.
+
+    With `audio_filter` set the audio is always re-encoded (a filter cannot
+    be combined with `-c:a copy`), and codec "" / "auto" means "normalize
+    only": the video stream is copied and the audio keeps a codec matching
+    the destination's extension.
+    """
     key = str(codec or "").lower()
+    if key == "auto":
+        key = ""
     cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-progress", "pipe:1", "-y"]
+    dst_ext = os.path.splitext(dst)[1]
 
     if key in CODEC_TO_ENCODER:
         encoder = CODEC_TO_ENCODER[key]
@@ -151,12 +178,22 @@ def build_transcode_command(src: str, dst: str, codec: str) -> list[str]:
             cmd += hwaccel
         cmd += ["-i", src]
         cmd += build_video_encode_args(encoder, crf="23")
-        cmd += ["-c:a", "copy"]
+        audio_args = audio_encoder_args(dst_ext) if audio_filter else ["-c:a", "copy"]
     elif key in AUDIO_CODEC_TO_ENCODER:
-        cmd += ["-i", src, "-vn", "-c:a", AUDIO_CODEC_TO_ENCODER[key]]
+        cmd += ["-i", src, "-vn"]
+        encoder = AUDIO_CODEC_TO_ENCODER[key]
+        audio_args = encoder_args(encoder) if audio_filter else ["-c:a", encoder]
+    elif key == "" and audio_filter:
+        cmd += ["-i", src]
+        cmd += ["-c:v", "copy"] if media_type == "video" else ["-vn"]
+        audio_args = audio_encoder_args(dst_ext)
     else:
         raise ValueError(f"Unsupported transcode codec: {codec}")
 
+    if audio_filter:
+        rate = output_sample_rate(audio_args, sample_rate)
+        cmd += ["-af", audio_filter, "-ar", str(rate)]
+    cmd += audio_args
     cmd.append(dst)
     return cmd
 
@@ -182,8 +219,60 @@ def transcode_file(
     codec: str,
     cancel_event: threading.Event,
     on_progress: Callable[[float], None],
-) -> None:
+    loudness_target: float | None = None,
+    media_type: str = "video",
+) -> bool:
     """Re-encode `src` to `dst`, reporting 0-100 progress and honouring cancel.
+
+    With `loudness_target` set this is two-pass loudness normalization: a
+    measure pass (reported as 0-50%) and the encode with the measured
+    `loudnorm` filter (50-100%). If the loudness cannot be measured (a silent
+    file, say) the encode runs without the filter when a codec was chosen;
+    for normalize-only (codec "" / "auto") nothing is written and this
+    returns False. Otherwise returns True once `dst` is written.
+    """
+    duration = probe_duration(src)
+
+    if loudness_target is None:
+        cmd = build_transcode_command(src, dst, codec)
+        _run_ffmpeg(cmd, dst, duration, cancel_event, on_progress)
+        return True
+
+    stderr = _run_ffmpeg(
+        build_measure_command(src, loudness_target),
+        None,
+        duration,
+        cancel_event,
+        lambda p: on_progress(p * 0.5),
+    )
+    measured = parse_measurement(stderr)
+    normalize_only = str(codec or "").lower() in ("", "auto")
+    if measured is None:
+        logger.warning("Loudness of %s could not be measured", src)
+        if normalize_only:
+            return False
+        cmd = build_transcode_command(src, dst, codec)
+    else:
+        cmd = build_transcode_command(
+            src,
+            dst,
+            codec,
+            audio_filter=normalize_filter(loudness_target, measured),
+            media_type=media_type,
+            sample_rate=probe_sample_rate(src),
+        )
+    _run_ffmpeg(cmd, dst, duration, cancel_event, lambda p: on_progress(50.0 + p * 0.5))
+    return True
+
+
+def _run_ffmpeg(
+    cmd: list[str],
+    dst: str | None,
+    duration: float,
+    cancel_event: threading.Event,
+    on_progress: Callable[[float], None],
+) -> str:
+    """Run one ffmpeg command, reporting 0-100 progress; return its stderr.
 
     Progress is elapsed encoded time over total duration, read from ffmpeg's
     `-progress` stream. When the duration is unknown, progress stays at 0
@@ -195,11 +284,9 @@ def transcode_file(
     the stdout stream it shares a write path with. A daemon watcher thread
     (`_watch_cancel`) kills the process the moment `cancel_event` fires,
     independent of whether ffmpeg is still emitting progress lines, so
-    cancellation stays responsive even on a stalled encode.
+    cancellation stays responsive even on a stalled encode. `dst`, when
+    given, is removed on failure or cancellation.
     """
-    duration = probe_duration(src)
-    cmd = build_transcode_command(src, dst, codec)
-
     with tempfile.TemporaryFile(
         mode="w+", encoding="utf-8", errors="replace"
     ) as stderr_file:
@@ -255,8 +342,13 @@ def transcode_file(
                 stderr.strip() or f"ffmpeg exited with code {returncode}"
             )
 
+        stderr_file.seek(0)
+        return stderr_file.read()
 
-def _remove_partial(path: str) -> None:
+
+def _remove_partial(path: str | None) -> None:
+    if not path:
+        return
     try:
         if os.path.isfile(path):
             os.remove(path)
