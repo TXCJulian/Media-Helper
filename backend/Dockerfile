@@ -1,7 +1,7 @@
 # uv is only used to export the lock; its image is a stage so Dependabot can bump it.
 FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
 
-FROM python:3.14-slim-trixie
+FROM python:3.15-slim-trixie
 
 LABEL org.opencontainers.image.source="https://github.com/TXCJulian/Media-Helper" \
       org.opencontainers.image.documentation="https://github.com/TXCJulian/Media-Helper/blob/master/backend/THIRD_PARTY_NOTICES.md"
