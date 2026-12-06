@@ -679,10 +679,9 @@ cd frontend && npm run format
 ### Testing
 
 ```bash
-# Backend tests
+# Backend tests (pytest is in the uv dev group)
 cd backend
-pip install pytest
-pytest
+uv run --locked python -m pytest
 
 # Frontend tests
 cd frontend
