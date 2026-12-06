@@ -196,10 +196,13 @@ def test_transcode_stage_runs_and_replaces_path(store, tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "resolve_output_root", lambda options: str(out))
     monkeypatch.setattr(runner, "assert_within_allowed_roots", lambda path: None)
 
-    def fake_transcode(src, dst, codec, cancel_event, on_progress):
+    def fake_transcode(
+        src, dst, codec, cancel_event, on_progress, loudness_target=None, media_type="video"
+    ):
         on_progress(50.0)
         with open(dst, "wb") as f:
             f.write(b"y" * 50)
+        return True
 
     monkeypatch.setattr(runner, "transcode_file", fake_transcode)
 
@@ -619,11 +622,14 @@ def test_finished_event_with_unresolvable_filename_does_not_allocate_stray_row(
 # ---------------------------------------------------------------------------
 
 
-def _fake_transcode(src, dst, codec, cancel_event, on_progress):
+def _fake_transcode(
+    src, dst, codec, cancel_event, on_progress, loudness_target=None, media_type="video"
+):
     """Stand-in for ffmpeg: writes a distinguishable output at `dst`."""
     on_progress(50.0)
     with open(dst, "wb") as f:
         f.write(b"encoded")
+    return True
 
 
 def _downloaded_events(path):
@@ -803,9 +809,12 @@ def test_a_failed_rename_leaves_the_source_intact(store, tmp_path, monkeypatch):
 
     encoded = []
 
-    def failing_transcode(src, dst, codec, cancel_event, on_progress):
+    def failing_transcode(
+        src, dst, codec, cancel_event, on_progress, loudness_target=None, media_type="video"
+    ):
         _fake_transcode(src, dst, codec, cancel_event, on_progress)
         encoded.append(True)
+        return True
 
     def reject_the_destination(path):
         # Everything up to and including the scratch name passes; the final
@@ -887,7 +896,9 @@ def test_cancelled_transcode_leaves_no_scratch_file(store, tmp_path, monkeypatch
     monkeypatch.setattr(runner, "resolve_output_root", lambda options: str(out))
     monkeypatch.setattr(runner, "assert_within_allowed_roots", lambda path: None)
 
-    def cancelling_transcode(src, dst, codec, cancel_event, on_progress):
+    def cancelling_transcode(
+        src, dst, codec, cancel_event, on_progress, loudness_target=None, media_type="video"
+    ):
         with open(dst, "wb") as f:
             f.write(b"partial")
         cancel.set()
@@ -1071,10 +1082,12 @@ def test_transcode_after_audio_extraction_uses_the_extracted_file(
                 "requested_downloads": [{"filepath": str(extracted)}],
             }
 
-    def recording_transcode(src, dst, codec, cancel_event, on_progress):
+    def recording_transcode(
+        src, dst, codec, cancel_event, on_progress, loudness_target=None, media_type="video"
+    ):
         sources.append(src)
         assert os.path.isfile(src), f"transcode source does not exist: {src}"
-        _fake_transcode(src, dst, codec, cancel_event, on_progress)
+        return _fake_transcode(src, dst, codec, cancel_event, on_progress)
 
     monkeypatch.setattr(
         runner, "_ydl_factory", lambda opts: ExtractingYDL(opts, [], {})
@@ -1223,10 +1236,12 @@ def _reencode_job(store, tmp_path, monkeypatch, source_name, options, recorder=N
     monkeypatch.setattr(runner, "resolve_output_root", lambda o: str(out))
     monkeypatch.setattr(runner, "assert_within_allowed_roots", lambda path: None)
 
-    def recording_transcode(src, dst, codec, cancel_event, on_progress):
+    def recording_transcode(
+        src, dst, codec, cancel_event, on_progress, loudness_target=None, media_type="video"
+    ):
         if recorder is not None:
             recorder.append(build_transcode_command(src, dst, codec))
-        _fake_transcode(src, dst, codec, cancel_event, on_progress)
+        return _fake_transcode(src, dst, codec, cancel_event, on_progress)
 
     monkeypatch.setattr(runner, "transcode_file", recording_transcode)
 
@@ -1446,4 +1461,93 @@ def test_failed_playlist_still_keeps_a_completed_sibling(store, tmp_path, monkey
     assert len(job.items) == 1
     assert job.items[0].path == str(done_track)
     assert job.items[0].stage == "done"
+    assert os.path.isfile(job.items[0].path)
+
+
+# --- loudness normalization (normalize only, codec auto) --------------------
+
+_NORMALIZE_ONLY = {
+    "type": "audio",
+    "codec": "auto",
+    "format": "auto",
+    "normalize_loudness": True,
+    "loudness_target": -16,
+}
+
+
+def _setup_normalize_job(monkeypatch, tmp_path, fake, *, fetched=True):
+    out = tmp_path / "downloads"
+    out.mkdir()
+    source = out / "Theme.opus"
+    source.write_bytes(b"original")
+    events = [{"status": "finished", "filename": str(source)}]
+    if fetched:
+        events.insert(
+            0,
+            {
+                "status": "downloading",
+                "filename": str(source),
+                "downloaded_bytes": 4,
+                "total_bytes": 8,
+            },
+        )
+    _install_fake_ydl(
+        monkeypatch,
+        events=events,
+        info={"title": "Theme", "requested_downloads": [{"filepath": str(source)}]},
+    )
+    monkeypatch.setattr(runner, "resolve_output_root", lambda options: str(out))
+    monkeypatch.setattr(runner, "assert_within_allowed_roots", lambda path: None)
+    monkeypatch.setattr(runner, "transcode_file", fake)
+    return out, source
+
+
+def test_normalize_only_keeps_extension_and_replaces_source(store, tmp_path, monkeypatch):
+    calls = []
+
+    def fake(src, dst, codec, cancel_event, on_progress, loudness_target=None, media_type="video"):
+        calls.append((codec, loudness_target, media_type, dst))
+        return _fake_transcode(src, dst, codec, cancel_event, on_progress)
+
+    out, source = _setup_normalize_job(monkeypatch, tmp_path, fake)
+    job_id = store.create_job("https://example.com/t", dict(_NORMALIZE_ONLY))
+    runner.run_job(store, store.get_job(job_id), threading.Event())
+
+    job = store.get_job(job_id)
+    assert job.stage == "done"
+    assert calls[0][1:3] == (-16.0, "audio")
+    assert calls[0][3].endswith(".opus")
+    assert job.items[0].path == str(source)
+    assert source.read_bytes() == b"encoded"
+    assert not list(out.glob("*.transcoding.*"))
+
+
+def test_normalize_only_silent_item_keeps_source_with_note(store, tmp_path, monkeypatch):
+    def fake(src, dst, codec, cancel_event, on_progress, loudness_target=None, media_type="video"):
+        return False
+
+    out, source = _setup_normalize_job(monkeypatch, tmp_path, fake)
+    job_id = store.create_job("https://example.com/t", dict(_NORMALIZE_ONLY))
+    runner.run_job(store, store.get_job(job_id), threading.Event())
+
+    job = store.get_job(job_id)
+    assert job.stage == "done"
+    assert job.items[0].path == str(source)
+    assert job.items[0].stage == "done"
+    assert source.read_bytes() == b"original"
+    assert job.items[0].error == "Loudness could not be measured; file left unnormalized"
+    assert not list(out.glob("*.transcoding.*"))
+
+
+def test_normalize_only_preserves_pre_existing_file(store, tmp_path, monkeypatch):
+    out, source = _setup_normalize_job(
+        monkeypatch, tmp_path, _fake_transcode, fetched=False
+    )
+    job_id = store.create_job("https://example.com/t", dict(_NORMALIZE_ONLY))
+    runner.run_job(store, store.get_job(job_id), threading.Event())
+
+    job = store.get_job(job_id)
+    assert job.stage == "done"
+    assert source.read_bytes() == b"original"
+    assert job.items[0].path.endswith(".transcoded.opus")
     assert os.path.isfile(job.items[0].path)

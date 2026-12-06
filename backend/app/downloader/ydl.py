@@ -2,6 +2,7 @@ import os
 from typing import Any
 
 from app.config import BASE_PATHS, DOWNLOADS_DIR, resolve_base
+from app.downloader.loudnorm import loudness_target_from
 
 VIDEO_CONTAINERS = frozenset({"mp4", "mkv", "webm", "mov"})
 AUDIO_CONTAINERS = frozenset({"mp3", "m4a", "flac", "opus", "wav", "aac"})
@@ -108,10 +109,13 @@ def resolve_output_root(options: dict[str, Any]) -> str:
 
 
 def needs_transcode(options: dict[str, Any]) -> bool:
-    """A re-encode runs only when a concrete codec was chosen for A/V."""
+    """A re-encode runs when a concrete codec was chosen for A/V, or when
+    loudness normalization is on (which always re-encodes the audio)."""
     media_type = str(options.get("type") or "video").lower()
     if media_type == "thumbnail":
         return False
+    if loudness_target_from(options) is not None:
+        return True
     codec = str(options.get("codec") or "").lower()
     if codec in ("", "auto"):
         return False

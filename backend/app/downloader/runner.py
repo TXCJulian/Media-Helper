@@ -7,6 +7,7 @@ from typing import Any
 
 from yt_dlp import YoutubeDL
 
+from app.downloader.loudnorm import loudness_target_from
 from app.downloader.store import Job, JobStore
 from app.downloader.transcode import (
     TranscodeCancelled,
@@ -53,6 +54,10 @@ _KEPT_SOURCE_MESSAGE = (
 # is both the default and the explicit "Auto" option. It is not a container
 # name, so it must be reduced to "" before it can reach a filename extension.
 _AUTO = "auto"
+
+# Message recorded on an item whose loudness could not be measured (silent or
+# unreadable audio) when normalization was the only reason to re-encode it.
+_UNMEASURED_LOUDNESS_MESSAGE = "Loudness could not be measured; file left unnormalized"
 
 
 class DownloadCancelled(RuntimeError):
@@ -512,6 +517,10 @@ def _run_transcode_stage(
     store: JobStore, job: Job, cancel_event: threading.Event
 ) -> None:
     codec = str(job.options.get("codec") or "").lower()
+    if codec == _AUTO:
+        codec = ""
+    loudness_target = loudness_target_from(job.options)
+    media_type = str(job.options.get("type") or "video").lower()
     container = str(job.options.get("format") or "").lower()
     if container == _AUTO:
         # Mirrors `needs_transcode`, which already collapses codec "auto" and
@@ -524,7 +533,8 @@ def _run_transcode_stage(
     # job-level property, not a per-item one, so it is settled here - before
     # the stage is entered and before any file is touched - rather than
     # discovered part-way through a playlist with some items already re-encoded.
-    assert_container_supports_codec(container, codec)
+    if codec:
+        assert_container_supports_codec(container, codec)
     store.set_job_stage(job.id, "transcoding")
 
     current = store.get_job(job.id)
@@ -543,13 +553,19 @@ def _run_transcode_stage(
         # would silently destroy a file the user already had - exactly what
         # the spec's "an existing file is never silently destroyed" forbids.
         keep_source = item.error == _ALREADY_EXISTS_MESSAGE
-        stem, _source_ext = os.path.splitext(source)
+        stem, source_ext = os.path.splitext(source)
         # The extension must describe the *codec being encoded*, never the
         # source file's. Falling back to the source extension is what muxed a
         # FLAC stream into an Ogg container still named `.opus`: legal for
         # ffmpeg, silent in every player. An explicit container survives
         # because it was already checked against the codec above.
-        extension = container or container_for_codec(codec)
+        # Normalize-only (no codec) is the exception: the audio is re-encoded
+        # with the codec matching the source's own extension, so keeping that
+        # extension is exactly right.
+        if codec:
+            extension = container or container_for_codec(codec)
+        else:
+            extension = source_ext.lstrip(".")
 
         # Encode to a scratch name first. Choosing the final name up front
         # cannot work: the natural destination `{stem}.{extension}` *is* the
@@ -565,7 +581,27 @@ def _run_transcode_stage(
             store.upsert_item(job.id, index, progress=percent)
 
         try:
-            transcode_file(source, scratch, codec, cancel_event, report)
+            wrote = transcode_file(
+                source,
+                scratch,
+                codec,
+                cancel_event,
+                report,
+                loudness_target=loudness_target,
+                media_type=media_type,
+            )
+            if not wrote:
+                # Normalize-only and the loudness could not be measured
+                # (a silent track, say): the downloaded file stands as-is.
+                _remove_quietly(scratch)
+                store.upsert_item(
+                    job.id,
+                    item.index,
+                    progress=100.0,
+                    stage="done",
+                    error=item.error or _UNMEASURED_LOUDNESS_MESSAGE,
+                )
+                continue
             destination = _finalise_transcode(
                 source, scratch, stem, extension, keep_source
             )

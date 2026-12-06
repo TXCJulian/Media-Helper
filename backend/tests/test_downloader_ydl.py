@@ -134,3 +134,11 @@ def test_needs_transcode_only_when_codec_requested(ydl):
     assert ydl.needs_transcode({"type": "video", "codec": "auto"}) is False
     assert ydl.needs_transcode({"type": "video"}) is False
     assert ydl.needs_transcode({"type": "thumbnail", "codec": "h265"}) is False
+
+
+def test_needs_transcode_when_normalizing_loudness(ydl):
+    on = {"codec": "auto", "normalize_loudness": True}
+    assert ydl.needs_transcode({**on, "type": "audio"}) is True
+    assert ydl.needs_transcode({**on, "type": "video"}) is True
+    assert ydl.needs_transcode({**on, "type": "thumbnail"}) is False
+    assert ydl.needs_transcode({"type": "audio", "codec": "auto", "normalize_loudness": False}) is False
