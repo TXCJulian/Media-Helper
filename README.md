@@ -176,7 +176,7 @@ the encoder and renamer to enable this field; older encoder builds remain compat
 
 **Backend:**
 
-- Python 3.14
+- Python 3.15
 - FastAPI + Uvicorn
 - TMDB API (The Movie Database)
 - Mutagen (audio metadata)
