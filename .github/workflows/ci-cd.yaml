@@ -41,20 +41,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: '3.14'
-          cache: pip
-          cache-dependency-path: backend/requirements.txt
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
 
+      # --locked fails when uv.lock no longer matches pyproject.toml (a range
+      # changed or a dependency was added without running `uv lock`). The image
+      # installs exactly what uv.lock pins.
       - name: Install backend dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest
+        run: uv sync --locked
 
       - name: Run backend tests
-        run: python -m pytest
+        run: uv run --locked python -m pytest
 
   frontend-test:
     name: Frontend tests

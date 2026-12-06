@@ -168,7 +168,7 @@ def _parse_ffmpeg_version(banner: str) -> str:
     """Pull the version token out of the first line of ``ffmpeg -version``.
 
     Jellyfin's build reports e.g. ``ffmpeg version 7.1.1-Jellyfin`` while a
-    distro build reports ``ffmpeg version 5.1.6-0+deb12u1``.
+    distro build reports ``ffmpeg version 7.1.6-0+deb13u1``.
     """
     for line in banner.splitlines():
         match = _FFMPEG_VERSION_RE.match(line.strip())
@@ -187,9 +187,9 @@ def get_ffmpeg_info() -> dict:
 
     The build is identified from the version banner (Jellyfin stamps
     ``-Jellyfin`` into its version string) with the resolved binary path as a
-    second signal, because the image symlinks
-    ``/usr/lib/jellyfin-ffmpeg/ffmpeg`` onto PATH on amd64 only and falls back
-    to the distro package on other architectures.
+    second signal (``/usr/lib/jellyfin-ffmpeg/``). The published image ships
+    Debian's FFmpeg ("standard"); the Jellyfin label covers custom images that
+    put jellyfin-ffmpeg on PATH.
     """
     path = shutil.which("ffmpeg")
     if path is None:

@@ -3,8 +3,7 @@
 [![Docker](https://img.shields.io/badge/docker-%230db7ed.svg?style=flat&logo=docker&logoColor=white)](https://www.docker.com/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![React](https://img.shields.io/badge/React-61DAFB?style=flat&logo=react&logoColor=black)](https://react.dev/)
-[![Jellyfin FFmpeg x64](https://img.shields.io/badge/Jellyfin%20FFmpeg-x64-00A4DC?style=flat)](https://github.com/jellyfin/jellyfin-ffmpeg)
-[![FFmpeg ARM](https://img.shields.io/badge/FFmpeg-ARM-007808?style=flat&logo=ffmpeg&logoColor=white)](https://www.ffmpeg.org/)
+[![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?style=flat&logo=ffmpeg&logoColor=white)](https://www.ffmpeg.org/)
 
 A media management tool for renaming TV shows, music files, transcribing lyrics, and cutting media.
 
@@ -182,7 +181,7 @@ the encoder and renamer to enable this field; older encoder builds remain compat
 - TMDB API (The Movie Database)
 - Mutagen (audio metadata)
 - ffmpeg (media cutting/transcoding)
-- Auto-detected FFmpeg hardware acceleration for cutter encoding (NVENC/QSV/AMF/VAAPI)
+- Auto-detected FFmpeg hardware acceleration for cutter encoding (NVENC/QSV/VAAPI; AMF when the FFmpeg on PATH supports it)
 - Watchdog (filesystem monitoring)
 
 **Frontend:**
@@ -200,7 +199,7 @@ the encoder and renamer to enable this field; older encoder builds remain compat
 - Nginx reverse proxy
 - Bridge network for service communication
 - Optional: NVIDIA or Intel Arc GPU service for lyrics transcription (AMD ROCm builds too but is untested; older NVIDIA Maxwell/Pascal/Volta cards are supported via the transcriber's `nvidia-legacy` backend; CPU fallback also available)
-- Cutter backend container uses Jellyfin FFmpeg build on amd64 for broader HW encoder availability
+- Backend container uses Debian's FFmpeg 7.1 with VAAPI drivers (Mesa; on amd64 also Intel iHD/i965 and the oneVPL runtime for QSV); NVENC uses the driver libraries mounted by the NVIDIA container toolkit. QSV needs an Intel Gen12+ GPU (Tiger Lake or newer, Arc); older Intel iGPUs (Broadwell to Ice/Rocket Lake) and AMD GPUs encode via VAAPI
 
 ### Request Flow
 
@@ -516,8 +515,8 @@ The rule engine evaluates an ordered list of AND'ed conditions against probed fi
 ```bash
 # Backend (with auto-reload)
 cd backend
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+uv sync --locked                 # pinned versions from uv.lock, same as CI and the image
+uv run uvicorn app.main:app --reload --port 8000
 
 # Frontend (dev server with HMR, proxies API to localhost:8000)
 cd frontend
@@ -613,7 +612,8 @@ Media-Helper/
 │   │       └── events.py               # SSE job event broadcaster
 │   ├── tests/                          # pytest test suite (incl. hwaccel + audio-only transcode)
 │   ├── Dockerfile
-│   └── requirements.txt
+│   ├── pyproject.toml                  # Dependency ranges (uv project)
+│   └── uv.lock                         # Hashed pins installed by CI and the image
 ├── frontend/
 │   ├── src/
 │   │   ├── App.tsx                     # Main app + routing
@@ -679,10 +679,9 @@ cd frontend && npm run format
 ### Testing
 
 ```bash
-# Backend tests
+# Backend tests (pytest is in the uv dev group)
 cd backend
-pip install pytest
-pytest
+uv run --locked python -m pytest
 
 # Frontend tests
 cd frontend
@@ -781,5 +780,25 @@ For a shared-group NAS with setgid media directories, newly created entries prod
 - Music: Check if audio tags are UTF-8 encoded
 - TV Shows: Check TMDB language setting
 - The code normalizes umlauts automatically (ä→ae, ö→oe, ü→ue)
+
+## License and container notices
+
+Media-Helper's own source code is licensed under MIT (`LICENSE`). The
+published backend and frontend images contain separately licensed packages;
+their image-specific notices and available license texts are included in each
+image. In a running container, the backend notices are under
+`/usr/share/licenses/media-helper/`; the frontend notices are served from
+`/THIRD_PARTY_NOTICES.md` and `/third-party-licenses/PACKAGE-LICENSES.md`
+(package license texts sit beside it in `/third-party-licenses/`).
+
+The backend image includes Mutagen (GPL-2.0-or-later) and Debian's FFmpeg
+package (GPL build). Before
+redistributing an image, retain its generated license files and identify the
+matching source using the version and build configuration recorded in its
+license directory. See the [third-party notice summary](backend/THIRD_PARTY_NOTICES.md).
+The backend's exact Python dependency versions are pinned with hashes in
+[`backend/uv.lock`](backend/uv.lock); run `uv lock` after editing
+`backend/pyproject.toml`. Dependabot (`.github/dependabot.yml`) opens PRs for
+Python (daily), npm, Docker base image and GitHub Actions updates (weekly).
 
 ---
