@@ -73,3 +73,18 @@ it('reports a manual refresh failure without fetching or leaving the control loa
   expect(api.fetchDownloadDirectories).toHaveBeenCalledTimes(1)
   expect((screen.getByTitle('Refresh') as HTMLButtonElement).disabled).toBe(false)
 })
+
+it('remembers the loudness normalization preference across page loads', async () => {
+  localStorage.clear()
+  render(createElement(DownloaderPanel, { onError: vi.fn(), onBack: vi.fn(), error: '' }))
+  await waitFor(() => expect(api.fetchDownloadDirectories).toHaveBeenCalled())
+
+  fireEvent.click(screen.getByText('Advanced Options'))
+  fireEvent.click(screen.getByRole('switch', { name: /normalize loudness/i }))
+
+  await waitFor(() => {
+    const saved = JSON.parse(localStorage.getItem('downloader-settings') ?? '{}')
+    expect(saved.normalize_loudness).toBe(true)
+    expect(saved.loudness_target).toBe(-18)
+  })
+})

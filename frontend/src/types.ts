@@ -231,6 +231,9 @@ export interface DownloadForm {
   custom_prefix: string
   custom_filename: string
   item_limit: number
+  normalize_loudness: boolean
+  /** Target integrated loudness in LUFS (backend clamps to -30..-5). */
+  loudness_target: number
 }
 
 export interface CutterStatus {
