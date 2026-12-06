@@ -85,3 +85,30 @@ describe('DownloadOptions loudness normalization', () => {
     }
   })
 })
+
+describe('DownloadOptions loudness target input', () => {
+  it('backspacing the field to empty never sends an out-of-range target', () => {
+    const onChange = renderOptions({ normalize_loudness: true })
+    const input = screen.getByLabelText(/target \(lufs\)/i)
+    for (const value of ['-1', '-', '']) fireEvent.change(input, { target: { value } })
+    const sent = onChange.mock.calls.map(([p]) => p.loudness_target).filter((v) => v !== undefined)
+    for (const v of sent) {
+      expect(v).toBeGreaterThanOrEqual(-30)
+      expect(v).toBeLessThanOrEqual(-5)
+    }
+  })
+
+  it('ignores a positive target typed without the minus', () => {
+    const onChange = renderOptions({ normalize_loudness: true })
+    fireEvent.change(screen.getByLabelText(/target \(lufs\)/i), { target: { value: '18' } })
+    expect(onChange).not.toHaveBeenCalledWith({ loudness_target: 18 })
+  })
+
+  it('restores the last valid target when the field is left invalid', () => {
+    renderOptions({ normalize_loudness: true })
+    const input = screen.getByLabelText(/target \(lufs\)/i) as HTMLInputElement
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.blur(input)
+    expect(input.value).toBe('-18')
+  })
+})
