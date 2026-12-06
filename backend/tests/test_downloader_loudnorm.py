@@ -75,16 +75,25 @@ def test_parse_measurement_requires_every_field_the_filter_needs():
     assert loudnorm.parse_measurement('{"input_i": "-9.5"}') is None
 
 
-def test_normalize_filter():
-    m = {
-        "input_i": "-9.52",
-        "input_tp": "0.31",
-        "input_lra": "5.10",
-        "input_thresh": "-19.80",
-        "target_offset": "0.12",
+def _m(i, tp):
+    return {
+        "input_i": i,
+        "input_tp": tp,
+        "input_lra": "20.2",
+        "input_thresh": "-30.0",
+        "target_offset": "0.1",
     }
-    assert loudnorm.normalize_filter(-18.0, m) == (
-        "loudnorm=I=-18.0:TP=-1.5:LRA=11:measured_I=-9.52:measured_TP=0.31:"
-        "measured_LRA=5.10:measured_thresh=-19.80:offset=0.12:linear=true:"
-        "print_format=summary"
-    )
+
+
+def test_normalize_filter_is_a_plain_linear_gain():
+    # loudnorm's own "linear" pass silently falls back to dynamic compression
+    # for wide-range (LRA > 11) or peaky tracks; a volume filter never does.
+    assert loudnorm.normalize_filter(-18.0, _m("-9.52", "0.31")) == "volume=-8.48dB"
+
+
+def test_normalize_filter_caps_boost_at_true_peak_headroom():
+    # Quiet track: the boost stops where peaks would pass TP -1.5 ...
+    assert loudnorm.normalize_filter(-18.0, _m("-30.0", "-10.0")) == "volume=8.50dB"
+    # ... and a quiet track already peaking past the ceiling is left alone,
+    # never turned down further.
+    assert loudnorm.normalize_filter(-18.0, _m("-30.5", "0.2")) == "volume=0.00dB"

@@ -404,7 +404,7 @@ def test_transcode_file_two_pass_progress_and_filter():
     assert wrote is True
     assert len(calls) == 2
     assert calls[0][-3:] == ["-f", "null", "-"]
-    assert "measured_I=-9.52" in " ".join(calls[1])
+    assert _adjacent(calls[1], "-af", "volume=-8.48dB")
     assert _adjacent(calls[1], "-ar", "48000")  # opus output
     # Measure pass fills 0-50, encode pass 50-100.
     assert seen == pytest.approx([25.0, 50.0, 75.0, 100.0])
