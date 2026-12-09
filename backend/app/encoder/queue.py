@@ -13,6 +13,7 @@ The stage machine:
 """
 
 import logging
+import math
 import os
 import queue as queue_mod
 import sqlite3
@@ -46,6 +47,21 @@ _PROBE_RETRY_DELAY_SECONDS = 1.0
 # Codes/statuses meaning "the remote has no memory of this job at all", the
 # only condition under which a reattach may fall back to a fresh submit.
 _REMOTE_JOB_GONE_CODES = frozenset({"source_not_found_on_encoder", "job_not_found"})
+
+
+def _encode_seconds(body: dict) -> int | None:
+    """The encoder's reported run time, or None when absent or nonsensical.
+
+    Older encoders omit the field; anything that is not a non-negative number
+    (bool is excluded explicitly, being an int subclass) is dropped rather
+    than failing a job whose encode and swap already succeeded.
+    """
+    value = body.get("encode_seconds")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not math.isfinite(value) or value < 0:
+        return None
+    return round(value)
 
 
 class _PlanningCancelled(Exception):
@@ -783,7 +799,12 @@ class EncodeQueue:
                     )
                 return
 
-            self._store.set_result(job_id, result.final_path, result.encoded_size)
+            self._store.set_result(
+                job_id,
+                result.final_path,
+                result.encoded_size,
+                encode_seconds=_encode_seconds(body),
+            )
             # Re-fingerprint what we just published so the watcher does not
             # treat our own output as a new arrival on the next scan.
             try:

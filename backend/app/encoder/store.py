@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     facts                TEXT,
     original_size        INTEGER,
     encoded_size         INTEGER,
+    encode_seconds       INTEGER,
     original_kept_path   TEXT,
     original_expires_at  REAL,
     created_at           TEXT NOT NULL DEFAULT (datetime('now')),
@@ -136,6 +137,8 @@ class Job:
     facts: dict = field(default_factory=dict)
     original_size: int | None = None
     encoded_size: int | None = None
+    # How long the encoder's HandBrake run took, as reported by the encoder.
+    encode_seconds: int | None = None
     original_kept_path: str | None = None
     original_expires_at: float | None = None
     created_at: str = ""
@@ -164,6 +167,8 @@ class EncoderStore:
             columns = {row[1] for row in self._conn.execute("PRAGMA table_info(jobs)")}
             if "eta_seconds" not in columns:
                 self._conn.execute("ALTER TABLE jobs ADD COLUMN eta_seconds INTEGER")
+            if "encode_seconds" not in columns:
+                self._conn.execute("ALTER TABLE jobs ADD COLUMN encode_seconds INTEGER")
             # Estimates are live telemetry; restart must not resurrect stale ones.
             self._conn.execute(
                 "UPDATE jobs SET eta_seconds = NULL WHERE eta_seconds IS NOT NULL"
@@ -400,8 +405,19 @@ class EncoderStore:
     def set_remote_job(self, job_id: str, remote_job_id: str) -> None:
         self._update(job_id, remote_job_id=remote_job_id)
 
-    def set_result(self, job_id: str, output_path: str, encoded_size: int) -> None:
-        self._update(job_id, output_path=output_path, encoded_size=encoded_size)
+    def set_result(
+        self,
+        job_id: str,
+        output_path: str,
+        encoded_size: int,
+        encode_seconds: int | None = None,
+    ) -> None:
+        self._update(
+            job_id,
+            output_path=output_path,
+            encoded_size=encoded_size,
+            encode_seconds=encode_seconds,
+        )
 
     def set_plan(
         self,
@@ -775,6 +791,7 @@ def _to_job(row: sqlite3.Row) -> Job:
         facts=json.loads(row["facts"]) if row["facts"] else {},
         original_size=row["original_size"],
         encoded_size=row["encoded_size"],
+        encode_seconds=row["encode_seconds"],
         original_kept_path=row["original_kept_path"],
         original_expires_at=row["original_expires_at"],
         created_at=row["created_at"],

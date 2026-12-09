@@ -4,7 +4,7 @@ import time
 import pytest
 
 from app.encoder.client import EncoderRejected, EncoderUnreachable
-from app.encoder.events import EventBroadcaster
+from app.encoder.events import EventBroadcaster, job_to_payload
 from app.encoder.presets import NamedPreset
 from app.encoder.queue import EncodeQueue
 from app.encoder.rules import Condition, Rule
@@ -196,6 +196,45 @@ def test_a_full_run_encodes_swaps_and_reports_sizes(env):
     assert fetched.original_size == 4096
     assert fetched.encoded_size == 1024
     assert source.read_bytes() == b"E" * 1024
+
+
+def _run_to_done(env, **terminal_extra):
+    store, client, movies, source, _ = env
+    encoded = movies / ".hbenc-remote-1.mkv"
+    encoded.write_bytes(b"E" * 1024)
+    client.terminal = {"status": "completed", "progress": 100.0,
+                       "output_path": str(encoded), "encoder_used": "nvenc_h265",
+                       **terminal_extra}
+    q = _queue(store, client, mode="auto")
+    job = store.create_job(str(source))
+    q.plan(job.id)
+    q.start()
+    try:
+        _wait(lambda: store.get_job(job.id).stage == "done")
+    finally:
+        q.stop()
+    return store.get_job(job.id)
+
+
+def test_a_full_run_records_encode_seconds(env):
+    fetched = _run_to_done(env, encode_seconds=3725)
+    assert fetched.encode_seconds == 3725
+    assert job_to_payload(fetched)["encode_seconds"] == 3725
+
+
+@pytest.mark.parametrize(
+    "extra, expected",
+    [
+        ({"encode_seconds": 61.6}, 62),
+        ({"encode_seconds": "61"}, None),
+        ({"encode_seconds": True}, None),
+        ({"encode_seconds": -5}, None),
+        ({}, None),
+    ],
+)
+def test_non_integer_encode_seconds_is_stored_sanely(env, extra, expected):
+    fetched = _run_to_done(env, **extra)
+    assert fetched.encode_seconds == expected
 
 
 def test_a_failed_remote_encode_leaves_the_source_intact(env):

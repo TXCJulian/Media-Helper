@@ -21,6 +21,38 @@ def test_create_and_read_a_job(store):
     assert store.get_job(job.id).source_path == "/media3/Movies/x.mkv"
 
 
+def test_existing_db_gains_encode_seconds_column(tmp_path):
+    """A database created before encode_seconds existed must open, read old
+    rows as None, and accept the new value."""
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE jobs (
+            id TEXT PRIMARY KEY, source_path TEXT NOT NULL, preset_name TEXT,
+            rule_id TEXT, stage TEXT NOT NULL,
+            progress REAL NOT NULL DEFAULT 0.0, eta_seconds INTEGER,
+            remote_job_id TEXT, output_path TEXT, error TEXT, error_code TEXT,
+            facts TEXT, original_size INTEGER, encoded_size INTEGER,
+            original_kept_path TEXT, original_expires_at REAL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        INSERT INTO jobs (id, source_path, stage) VALUES ('old', '/m/a.mkv', 'done');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    s = EncoderStore(str(path))
+    try:
+        assert s.get_job("old").encode_seconds is None
+        s.set_result("old", "/m/a.mkv", 10, encode_seconds=42)
+        assert s.get_job("old").encode_seconds == 42
+    finally:
+        s.close()
+
+
 def test_stage_and_progress_updates_persist(store):
     job = store.create_job("/media3/x.mkv")
     store.set_stage(job.id, "encoding")
