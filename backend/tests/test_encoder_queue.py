@@ -229,6 +229,12 @@ def test_a_full_run_records_encode_seconds(env):
         ({"encode_seconds": "61"}, None),
         ({"encode_seconds": True}, None),
         ({"encode_seconds": -5}, None),
+        # Arbitrarily large JSON integers must not overflow float conversion
+        # or SQLite's signed 64-bit INTEGER and fail a published job.
+        ({"encode_seconds": 10**400}, None),
+        ({"encode_seconds": 2**63}, None),
+        ({"encode_seconds": 1e300}, None),
+        ({"encode_seconds": 2**63 - 1}, 2**63 - 1),
         ({}, None),
     ],
 )

@@ -41,6 +41,7 @@ _WORKER_POLL_SECONDS = 0.5
 # encoder that never comes back would otherwise hold every other job hostage
 # forever with no signal the UI could act on.
 _UNREACHABLE_BLOCK_SECONDS = 1800.0
+_SQLITE_INT_MAX = 2**63 - 1
 _PROBE_RETRY_ATTEMPTS = 3
 _PROBE_RETRY_DELAY_SECONDS = 1.0
 
@@ -54,14 +55,20 @@ def _encode_seconds(body: dict) -> int | None:
 
     Older encoders omit the field; anything that is not a non-negative number
     (bool is excluded explicitly, being an int subclass) is dropped rather
-    than failing a job whose encode and swap already succeeded.
+    than failing a job whose encode and swap already succeeded. That includes
+    integers too large for a float (``math.isfinite`` would raise) or for
+    SQLite's signed 64-bit INTEGER (the store would raise).
     """
     value = body.get("encode_seconds")
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool):
         return None
-    if not math.isfinite(value) or value < 0:
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return None
+        value = round(value)
+    if not isinstance(value, int) or not 0 <= value <= _SQLITE_INT_MAX:
         return None
-    return round(value)
+    return value
 
 
 class _PlanningCancelled(Exception):
