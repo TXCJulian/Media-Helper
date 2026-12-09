@@ -342,6 +342,7 @@ export interface EncoderJob {
   original_size: number | null
   encoded_size: number | null
   saved_bytes: number | null
+  encode_seconds?: number | null
   created_at: string
   updated_at: string
 }

@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import IconButton from '@/components/ui/IconButton'
 import StatusPill from '@/components/ui/StatusPill'
 import { InfoIcon, PlayIcon, TrashIcon } from '@/components/ui/icons'
-import { formatBytes, formatFactValue } from '@/components/encoder/mediaFacts'
+import { formatBytes, formatDuration, formatFactValue } from '@/components/encoder/mediaFacts'
 import type { EncoderJob, EncoderJobStage } from '@/types'
 
 const PIPELINE: { stage: EncoderJobStage; label: string }[] = [
@@ -91,6 +91,11 @@ export default function EncoderJobCard({
     .map(([key, value]) => formatFactValue(key, value, job.facts))
     .filter((value): value is string => Boolean(value))
   const reduction = savings(job)
+  const encodeTime =
+    job.stage === 'done' && job.encode_seconds != null
+      ? `Encoded in ${formatDuration(job.encode_seconds)}`
+      : null
+  const outcome = [reduction, encodeTime].filter(Boolean).join(' · ')
 
   return (
     <article className="glass-light rounded-[14px] p-4">
@@ -224,8 +229,8 @@ export default function EncoderJobCard({
         </p>
       )}
 
-      {reduction && (
-        <p className="mt-2 text-[0.76rem] font-medium tabular-nums text-teal-300">{reduction}</p>
+      {outcome && (
+        <p className="mt-2 text-[0.76rem] font-medium tabular-nums text-teal-300">{outcome}</p>
       )}
 
       {showFacts && hasFacts && (

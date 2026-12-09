@@ -13,6 +13,7 @@ The stage machine:
 """
 
 import logging
+import math
 import os
 import queue as queue_mod
 import sqlite3
@@ -40,12 +41,34 @@ _WORKER_POLL_SECONDS = 0.5
 # encoder that never comes back would otherwise hold every other job hostage
 # forever with no signal the UI could act on.
 _UNREACHABLE_BLOCK_SECONDS = 1800.0
+_SQLITE_INT_MAX = 2**63 - 1
 _PROBE_RETRY_ATTEMPTS = 3
 _PROBE_RETRY_DELAY_SECONDS = 1.0
 
 # Codes/statuses meaning "the remote has no memory of this job at all", the
 # only condition under which a reattach may fall back to a fresh submit.
 _REMOTE_JOB_GONE_CODES = frozenset({"source_not_found_on_encoder", "job_not_found"})
+
+
+def _encode_seconds(body: dict) -> int | None:
+    """The encoder's reported run time, or None when absent or nonsensical.
+
+    Older encoders omit the field; anything that is not a non-negative number
+    (bool is excluded explicitly, being an int subclass) is dropped rather
+    than failing a job whose encode and swap already succeeded. That includes
+    integers too large for a float (``math.isfinite`` would raise) or for
+    SQLite's signed 64-bit INTEGER (the store would raise).
+    """
+    value = body.get("encode_seconds")
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return None
+        value = round(value)
+    if not isinstance(value, int) or not 0 <= value <= _SQLITE_INT_MAX:
+        return None
+    return value
 
 
 class _PlanningCancelled(Exception):
@@ -783,7 +806,12 @@ class EncodeQueue:
                     )
                 return
 
-            self._store.set_result(job_id, result.final_path, result.encoded_size)
+            self._store.set_result(
+                job_id,
+                result.final_path,
+                result.encoded_size,
+                encode_seconds=_encode_seconds(body),
+            )
             # Re-fingerprint what we just published so the watcher does not
             # treat our own output as a new arrival on the next scan.
             try:

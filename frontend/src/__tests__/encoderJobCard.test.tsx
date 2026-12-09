@@ -96,6 +96,54 @@ describe('EncoderJobCard', () => {
     ).toBe('true')
   })
 
+  it('shows encode time next to savings on done jobs', () => {
+    render(
+      <EncoderJobCard
+        job={job({
+          stage: 'done',
+          progress: 100,
+          original_size: 20 * GiB,
+          encoded_size: 6 * GiB,
+          saved_bytes: 14 * GiB,
+          encode_seconds: 3725,
+        })}
+        onApprove={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+    expect(screen.getByText(/70% smaller · Encoded in 1:02:05/)).toBeTruthy()
+  })
+
+  it('shows encode time alone when sizes are missing', () => {
+    render(
+      <EncoderJobCard
+        job={job({ stage: 'done', progress: 100, encode_seconds: 0 })}
+        onApprove={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('Encoded in 0:00')).toBeTruthy()
+  })
+
+  it('hides encode time when absent or not done', () => {
+    const { rerender } = render(
+      <EncoderJobCard
+        job={job({ stage: 'done', progress: 100 })}
+        onApprove={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+    expect(screen.queryByText(/Encoded in/)).toBeNull()
+    rerender(
+      <EncoderJobCard
+        job={job({ stage: 'encoding', encode_seconds: 60 })}
+        onApprove={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+    expect(screen.queryByText(/Encoded in/)).toBeNull()
+  })
+
   it('shows the four-stage pipeline and a real encoding progress bar', () => {
     render(<EncoderJobCard job={job()} onApprove={vi.fn()} onDelete={vi.fn()} />)
 
