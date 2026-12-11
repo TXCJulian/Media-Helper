@@ -5,7 +5,7 @@ description = "Media-Helper backend (FastAPI)"
 requires-python = ">=3.15"
 dependencies = [
     "fastapi[standard]==0.165.2",
-    "uvicorn[standard]==0.55.0",
+    "uvicorn[standard]==0.56.0",
     "python-dotenv==1.2.4",
     "requests==2.34.2",
     "watchdog==7.1.1",
