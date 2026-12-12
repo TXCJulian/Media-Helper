@@ -1,9 +1,24 @@
 export type SourceMedium = 'uhd' | 'bluray' | 'dvd'
 
-export const SOURCE_MEDIUM_STYLE: Record<SourceMedium, { label: string; className: string }> = {
-  uhd: { label: 'UHD Blu-ray', className: 'source-uhd' },
-  bluray: { label: 'Blu-ray', className: 'source-bluray' },
-  dvd: { label: 'DVD', className: 'source-dvd' },
+export const SOURCE_MEDIUM_STYLE: Record<
+  SourceMedium,
+  { label: string; className: string; pillClassName: string }
+> = {
+  uhd: {
+    label: 'UHD Blu-ray',
+    className: 'source-uhd',
+    pillClassName: 'bg-black text-white/85 ring-1 ring-inset ring-white/20',
+  },
+  bluray: {
+    label: 'Blu-ray',
+    className: 'source-bluray',
+    pillClassName: 'bg-blue-500/20 text-blue-300',
+  },
+  dvd: {
+    label: 'DVD',
+    className: 'source-dvd',
+    pillClassName: 'bg-slate-200/15 text-slate-200',
+  },
 }
 
 function dimension(value: unknown): number {

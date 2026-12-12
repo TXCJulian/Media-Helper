@@ -108,17 +108,17 @@ export default function EncoderJobCard({
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-[0.88rem] font-medium text-[var(--text-primary)]">
-            {basename(job.source_path)}
-          </h3>
+          <div className="flex min-w-0 items-center gap-2">
+            <h3 className="truncate text-[0.88rem] font-medium text-[var(--text-primary)]">
+              {basename(job.source_path)}
+            </h3>
+            {mediumStyle && (
+              <StatusPill className={mediumStyle.pillClassName}>{mediumStyle.label}</StatusPill>
+            )}
+          </div>
           <p className="mt-1 truncate font-mono text-[0.68rem] text-[var(--text-tertiary)]">
             {job.source_path}
           </p>
-          {mediumStyle && (
-            <span className="source-badge mt-1.5 inline-block rounded px-1.5 py-0.5 text-[0.62rem] font-medium uppercase tracking-[0.1em]">
-              {mediumStyle.label}
-            </span>
-          )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {hasFacts && (
