@@ -16,9 +16,9 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from app.config import BASE_PATH_LABELS, CUTTER_JOB_TTL, CUTTER_JOBS_DIR, resolve_base
-from app.fs_utils import collision_safe_path
-from app.hwaccel import (
+from app.core.config import BASE_PATH_LABELS, CUTTER_JOB_TTL, CUTTER_JOBS_DIR, resolve_base
+from app.core.fs_utils import collision_safe_path
+from app.core.hwaccel import (
     blacklist_encoder,
     build_video_encode_args,
     get_hwaccel_input_args,
@@ -3259,7 +3259,7 @@ def cleanup_old_jobs() -> None:
 
 def encode_file_id(source: str, path: str, job_id: str = "", base: str = "") -> str:
     """URL-safe base64 encode of 'source|job_id|base|path|hmac_signature'."""
-    from app.config import SECRET_KEY
+    from app.core.config import SECRET_KEY
 
     payload = f"{source}|{job_id}|{base}|{path}"
     sig = hmac.new(
@@ -3277,7 +3277,7 @@ def decode_file_id(file_id: str) -> tuple[str, str, str, str]:
     validate the returned path against allowed base directories before use
     (e.g., via ``validate_path()``) to prevent directory traversal attacks.
     """
-    from app.config import SECRET_KEY
+    from app.core.config import SECRET_KEY
 
     try:
         padding = 4 - len(file_id) % 4

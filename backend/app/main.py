@@ -25,7 +25,7 @@ from app.auth import (
     create_session_cookie,
     verify_login,
 )
-from app.config import (
+from app.core.config import (
     ALLOWED_ORIGINS,
     AUTH_ENABLED,
     BASE_PATH_LABELS,
@@ -33,7 +33,6 @@ from app.config import (
     CUTTER_JOBS_DIR,
     CUTTER_MAX_DIRECT_REMUX_BYTES,
     ENABLED_FEATURES,
-    ENABLED_FEATURES_SET,
     ENCODER_SETTLE_SECONDS,
     ENCODER_WATCH_PATHS,
     MUSIC_FOLDER_NAME,
@@ -44,6 +43,9 @@ from app.config import (
     VALID_VIDEO_EXT,
     resolve_base,
 )
+from app.core import config
+from app.core.paths import require_feature, validate_path
+from app.core.sse import sse_headers
 from app.cutter import (
     cleanup_old_jobs,
     create_job,
@@ -120,21 +122,6 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-def require_feature(name: str):
-    """Raise 404 if feature is not enabled."""
-    if name not in ENABLED_FEATURES_SET:
-        raise HTTPException(status_code=404, detail=f"Feature '{name}' is not enabled")
-
-
-def validate_path(base: str, user_input: str) -> str:
-    """Validate that resolved path stays within base directory."""
-    resolved = os.path.realpath(os.path.join(base, user_input))
-    base_resolved = os.path.realpath(base)
-    if not resolved.startswith(base_resolved + os.sep) and resolved != base_resolved:
-        raise HTTPException(status_code=400, detail="Invalid directory path")
-    return resolved
-
-
 def _clear_directory_caches() -> None:
     for cache in (
         _get_all_dirs_cached,
@@ -175,7 +162,7 @@ async def _cleanup_cutter_jobs():
 
 async def _cleanup_downloader_jobs():
     """Periodically purge expired download jobs."""
-    from app.config import DOWNLOADER_JOB_TTL
+    from app.core.config import DOWNLOADER_JOB_TTL
 
     while True:
         await asyncio.sleep(600)  # every 10 minutes
@@ -197,7 +184,7 @@ async def _cleanup_encoder_jobs(encoder_queue, encoder_store):
     behaviour rather than the "purge as a side effect of row deletion"
     fallback.
     """
-    from app.config import ENCODER_JOB_TTL
+    from app.core.config import ENCODER_JOB_TTL
 
     while True:
         await asyncio.sleep(600)  # every 10 minutes
@@ -237,7 +224,7 @@ async def lifespan(app: FastAPI):
 
     # Start cutter upload cleanup task only if cutter feature is enabled
     cleanup_task = None
-    if "cutter" in ENABLED_FEATURES_SET:
+    if "cutter" in config.ENABLED_FEATURES_SET:
         try:
             os.makedirs(CUTTER_JOBS_DIR, exist_ok=True)
         except OSError as e:
@@ -254,7 +241,7 @@ async def lifespan(app: FastAPI):
         else:
             import threading
 
-            from app.hwaccel import _ensure_detected
+            from app.core.hwaccel import _ensure_detected
 
             threading.Thread(target=_ensure_detected, daemon=True).start()
         cleanup_task = asyncio.create_task(_cleanup_cutter_jobs())
@@ -262,7 +249,7 @@ async def lifespan(app: FastAPI):
     # Start the downloader worker pool only if the download feature is enabled
     downloader_started = False
     downloader_cleanup_task = None
-    if "download" in ENABLED_FEATURES_SET:
+    if "download" in config.ENABLED_FEATURES_SET:
         if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
             logger.error(
                 "Downloader requires ffmpeg and ffprobe on PATH; jobs will fail."
@@ -296,7 +283,7 @@ async def lifespan(app: FastAPI):
     encoder_runtime = None
     encoder_queue = None
     encoder_cleanup_task = None
-    if "encoder" in ENABLED_FEATURES_SET:
+    if "encoder" in config.ENABLED_FEATURES_SET:
         from app.encoder import routes as encoder_routes
         from app.encoder.runtime import EncoderRuntime
         from app.encoder.swap import sweep_orphans
@@ -385,7 +372,7 @@ async def lifespan(app: FastAPI):
             downloader_cleanup_task.cancel()
         if downloader_started:
             shutdown_downloader()
-        if "encoder" in ENABLED_FEATURES_SET:
+        if "encoder" in config.ENABLED_FEATURES_SET:
             if encoder_cleanup_task is not None:
                 encoder_cleanup_task.cancel()
             if encoder_runtime is not None:
@@ -414,10 +401,10 @@ app = FastAPI(lifespan=lifespan)
 
 # Conditional registration is the gate: with the feature off the downloader
 # routes do not exist at all, which is stronger than a per-route feature check.
-if "download" in ENABLED_FEATURES_SET:
+if "download" in config.ENABLED_FEATURES_SET:
     app.include_router(downloader_router)
 
-if "encoder" in ENABLED_FEATURES_SET:
+if "encoder" in config.ENABLED_FEATURES_SET:
     app.include_router(encoder_router)
     register_encoder_error_handlers(app)
 
@@ -550,7 +537,7 @@ def list_music_directories(
     artist: str | None = Query(None, description="Artist filter", max_length=200),
     album: str | None = Query(None, description="Album filter", max_length=200),
 ):
-    if "music" not in ENABLED_FEATURES_SET and "lyrics" not in ENABLED_FEATURES_SET:
+    if "music" not in config.ENABLED_FEATURES_SET and "lyrics" not in config.ENABLED_FEATURES_SET:
         raise HTTPException(status_code=404, detail="No music features enabled")
     all_dirs = _get_music_dirs_cached()
 
@@ -746,14 +733,6 @@ def list_transcribable_files(
     return {"files": [get_file_lyrics_status(f) for f in music_files]}
 
 
-def _sse_headers() -> dict[str, str]:
-    return {
-        "Cache-Control": "no-cache",
-        "Connection": "keep-alive",
-        "X-Accel-Buffering": "no",
-    }
-
-
 def _transcription_error_stream(message: str) -> StreamingResponse:
     """Report a start-up failure over SSE.
 
@@ -767,7 +746,7 @@ def _transcription_error_stream(message: str) -> StreamingResponse:
         yield "event: done\ndata: Completed: 0/0, Errors: 1\n\n"
 
     return StreamingResponse(
-        gen(), media_type="text/event-stream", headers=_sse_headers()
+        gen(), media_type="text/event-stream", headers=sse_headers()
     )
 
 
@@ -948,7 +927,7 @@ def start_transcription(
     return StreamingResponse(
         event_generator(),
         media_type="text/event-stream",
-        headers=_sse_headers(),
+        headers=sse_headers(),
     )
 
 
@@ -1662,7 +1641,7 @@ def cutter_download(job_id: str, filename: str):
 def cutter_save_to_source(job_id: str, filename: str):
     """Copy an output file back to the original file's directory (server sources only)."""
     require_feature("cutter")
-    from app.fs_utils import collision_safe_path
+    from app.core.fs_utils import collision_safe_path
 
     meta = load_job_metadata(job_id)
     if not meta:

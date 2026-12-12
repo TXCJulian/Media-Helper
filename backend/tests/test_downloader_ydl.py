@@ -10,7 +10,7 @@ def ydl(tmp_path, monkeypatch):
     downloads.mkdir()
     (media / "Music").mkdir(parents=True)
 
-    import app.config as config_mod
+    import app.core.config as config_mod
 
     monkeypatch.setattr(config_mod, "DOWNLOADS_DIR", str(downloads), raising=False)
     monkeypatch.setattr(config_mod, "BASE_PATHS", [str(media)], raising=False)

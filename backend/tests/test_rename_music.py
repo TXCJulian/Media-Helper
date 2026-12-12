@@ -7,7 +7,7 @@ from app.rename_music import (
     sanitize_tag_value,
 )
 from app.get_dirs import has_valid_files
-from app.config import VALID_MUSIC_EXT
+from app.core.config import VALID_MUSIC_EXT
 
 
 class TestTryDecodeBytes:

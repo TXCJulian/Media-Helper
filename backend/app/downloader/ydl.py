@@ -1,7 +1,7 @@
 import os
 from typing import Any
 
-from app.config import BASE_PATHS, DOWNLOADS_DIR, resolve_base
+from app.core.config import BASE_PATHS, DOWNLOADS_DIR, resolve_base
 from app.downloader.loudnorm import loudness_target_from
 
 VIDEO_CONTAINERS = frozenset({"mp4", "mkv", "webm", "mov"})

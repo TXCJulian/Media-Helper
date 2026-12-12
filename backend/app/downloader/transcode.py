@@ -14,7 +14,7 @@ from app.downloader.loudnorm import (
     parse_measurement,
     probe_sample_rate,
 )
-from app.hwaccel import build_video_encode_args, get_hwaccel_input_args
+from app.core.hwaccel import build_video_encode_args, get_hwaccel_input_args
 
 logger = logging.getLogger(__name__)
 

@@ -84,7 +84,7 @@ def client(tmp_media_dir, tmp_path):
         "YT_DLP_COOKIES": "",
     }):
         import importlib
-        import app.config as config_mod
+        import app.core.config as config_mod
         importlib.reload(config_mod)
         import app.auth as auth_mod
         importlib.reload(auth_mod)

@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from yt_dlp import version as yt_dlp_version
 
-from app.config import (
+from app.core.config import (
     DOWNLOADER_DATA_DIR,
     DOWNLOADER_DB,
     DOWNLOADER_WORKERS,

@@ -14,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from app import config
+from app.core import config
 from app.encoder.client import EncoderClient
 from app.encoder.events import EventBroadcaster, job_to_payload
 from app.encoder.presets import NamedPreset, PresetError, parse_document
