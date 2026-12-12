@@ -13,6 +13,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from app.config import BASE_PATH_LABELS, CUTTER_JOB_TTL, CUTTER_JOBS_DIR, resolve_base
@@ -2682,36 +2683,120 @@ def cut_file(
             _close_pipe(proc.stderr)
 
 
+_THUMB_WIDTH = 160
+_THUMB_FALLBACK_HEIGHT = 90
+_THUMB_MAX_PARALLEL = 4
+_THUMB_GRAB_TIMEOUT = 30
+
+
+def _thumb_tile_height(width: int | None, height: int | None) -> int:
+    """Tile height for a 160 px wide thumbnail, kept even for rgb24/yuv."""
+    if not width or not height or width <= 0 or height <= 0:
+        return _THUMB_FALLBACK_HEIGHT
+    tile_h = round(_THUMB_WIDTH * height / width)
+    return max(2, tile_h - tile_h % 2)
+
+
+def _grab_thumbnail_frame(filepath: str, position: float, tile_h: int) -> bytes | None:
+    """Decode one keyframe at ``position`` as a 160 x ``tile_h`` rgb24 tile.
+
+    Returns None when ffmpeg fails, times out, or yields no full frame (e.g. a
+    seek past the last keyframe), so the caller can substitute a black tile.
+    """
+    vf = (
+        f"scale={_THUMB_WIDTH}:{tile_h}:force_original_aspect_ratio=decrease,"
+        f"pad={_THUMB_WIDTH}:{tile_h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+    )
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-loglevel",
+        "error",
+        "-skip_frame",
+        "nokey",
+        "-threads",
+        "1",
+        "-ss",
+        f"{position:.3f}",
+        "-i",
+        filepath,
+        "-map",
+        "0:v:0",
+        "-frames:v",
+        "1",
+        "-vf",
+        vf,
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "pipe:1",
+    ]
+    try:
+        result = subprocess.run(
+            cmd, capture_output=True, timeout=_THUMB_GRAB_TIMEOUT, check=False
+        )
+    except subprocess.TimeoutExpired:
+        logger.warning("Thumbnail grab timed out at %.3fs for %s", position, filepath)
+        return None
+    expected = _THUMB_WIDTH * tile_h * 3
+    if result.returncode != 0 or len(result.stdout) != expected:
+        return None
+    return result.stdout
+
+
 def generate_thumbnail_strip(filepath: str, count: int = 30) -> bytes:
     """Generate a horizontal sprite sheet of video thumbnails.
 
-    Uses fast keyframe seeking (``-ss`` before ``-i``) for each position,
-    so even large files over network shares complete quickly.
+    Each position is grabbed by its own short-lived, single-threaded ffmpeg
+    that decodes keyframes only, with at most ``_THUMB_MAX_PARALLEL`` running
+    at once; the tiles are then stitched into one JPEG. Opening the file N
+    times inside one ffmpeg (one decoder per input) peaked at ~10 GB on a 4K
+    AV1 source and got the backend OOM-killed.
     """
-    count = min(max(count, 1), 50)  # Cap to avoid excessive ffmpeg inputs/filters
+    count = min(max(count, 1), 50)
     info = probe_file(filepath)
     duration = info["duration"]
     if duration <= 0:
         raise RuntimeError("Cannot generate thumbnails for zero-duration file")
 
-    # Build command with multiple fast-seek inputs
-    cmd = ["ffmpeg", "-loglevel", "warning"]
-    for i in range(count):
-        pos = (i / count) * duration
-        cmd += ["-ss", f"{pos:.3f}", "-i", filepath]
-
-    # Scale each input and tile horizontally
-    filters = []
-    for i in range(count):
-        filters.append(
-            f"[{i}:v]trim=end_frame=1,setpts=PTS-STARTPTS,scale=160:-1,setsar=1[t{i}]"
+    tile_h = _thumb_tile_height(info.get("width"), info.get("height"))
+    positions = [(i / count) * duration for i in range(count)]
+    with ThreadPoolExecutor(max_workers=min(_THUMB_MAX_PARALLEL, count)) as pool:
+        frames = list(
+            pool.map(lambda pos: _grab_thumbnail_frame(filepath, pos, tile_h), positions)
         )
-    tile_inputs = "".join(f"[t{i}]" for i in range(count))
-    filters.append(f"{tile_inputs}hstack=inputs={count}")
 
-    cmd += [
-        "-filter_complex",
-        ";".join(filters),
+    failed = sum(1 for frame in frames if frame is None)
+    if failed == count:
+        raise RuntimeError(
+            f"ffmpeg thumbnail generation failed for every position of {filepath}"
+        )
+    if failed:
+        logger.warning(
+            "Thumbnail strip: %d of %d positions failed for %s; using black tiles",
+            failed,
+            count,
+            filepath,
+        )
+    black = bytes(_THUMB_WIDTH * tile_h * 3)
+    raw = b"".join(frame if frame is not None else black for frame in frames)
+
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-loglevel",
+        "error",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-s",
+        f"{_THUMB_WIDTH}x{tile_h}",
+        "-i",
+        "pipe:0",
+        "-vf",
+        f"tile={count}x1",
         "-frames:v",
         "1",
         "-f",
@@ -2721,7 +2806,9 @@ def generate_thumbnail_strip(filepath: str, count: int = 30) -> bytes:
         "pipe:1",
     ]
     try:
-        result = subprocess.run(cmd, capture_output=True, timeout=120, check=False)
+        result = subprocess.run(
+            cmd, input=raw, capture_output=True, timeout=120, check=False
+        )
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"ffmpeg thumbnail generation timed out: {exc}") from exc
     if result.returncode != 0:

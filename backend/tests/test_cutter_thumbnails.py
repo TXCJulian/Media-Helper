@@ -1,0 +1,208 @@
+"""Thumbnail strip: one small ffmpeg per position, bounded concurrency.
+
+The old implementation opened the source N times inside one ffmpeg process,
+so N decoders were alive at once; on a 4K AV1 file that peaked at ~10 GB and
+got the backend pod OOM-killed.
+"""
+
+import subprocess
+import threading
+import time
+import types
+
+import pytest
+
+from app import cutter
+
+TILE_BYTES = 160 * 90 * 3
+
+
+def _arg_after(cmd, flag):
+    return cmd[cmd.index(flag) + 1]
+
+
+def _is_grab(cmd):
+    return "rawvideo" in cmd and "pipe:0" not in cmd
+
+
+def _is_final(cmd):
+    return "pipe:0" in cmd
+
+
+class FakeFfmpeg:
+    """Stands in for subprocess.run; records grab and final-encode calls."""
+
+    def __init__(self, fail_positions=(), all_fail=False, final_rc=0, delay=0.0):
+        self.lock = threading.Lock()
+        self.grab_cmds = []
+        self.grab_kwargs = []
+        self.final_calls = []
+        self.fail_positions = set(fail_positions)
+        self.all_fail = all_fail
+        self.final_rc = final_rc
+        self.delay = delay
+        self.in_flight = 0
+        self.max_in_flight = 0
+
+    @staticmethod
+    def fill_for(position):
+        return bytes([int(float(position)) % 251 + 1]) * TILE_BYTES
+
+    def __call__(self, cmd, **kwargs):
+        if _is_final(cmd):
+            self.final_calls.append((cmd, kwargs))
+            return types.SimpleNamespace(
+                returncode=self.final_rc,
+                stdout=b"JPEG" if self.final_rc == 0 else b"",
+                stderr=b"" if self.final_rc == 0 else b"boom",
+            )
+        assert _is_grab(cmd), cmd
+        with self.lock:
+            self.grab_cmds.append(cmd)
+            self.grab_kwargs.append(kwargs)
+            self.in_flight += 1
+            self.max_in_flight = max(self.max_in_flight, self.in_flight)
+        try:
+            if self.delay:
+                time.sleep(self.delay)
+            position = _arg_after(cmd, "-ss")
+            if self.all_fail or position in self.fail_positions:
+                return types.SimpleNamespace(returncode=1, stdout=b"", stderr=b"x")
+            return types.SimpleNamespace(
+                returncode=0, stdout=self.fill_for(position), stderr=b""
+            )
+        finally:
+            with self.lock:
+                self.in_flight -= 1
+
+
+@pytest.fixture
+def probe_4k(monkeypatch):
+    monkeypatch.setattr(
+        cutter,
+        "probe_file",
+        lambda _path: {"duration": 100.0, "width": 3840, "height": 2160},
+    )
+
+
+def test_tile_height_keeps_aspect():
+    assert cutter._thumb_tile_height(3840, 2160) == 90
+    assert cutter._thumb_tile_height(1080, 1920) == 284
+    assert cutter._thumb_tile_height(None, 1080) == 90
+    assert cutter._thumb_tile_height(0, 0) == 90
+    for w, h in [(1920, 1080), (720, 576), (1000, 333), (1440, 1080)]:
+        assert cutter._thumb_tile_height(w, h) % 2 == 0
+
+
+def test_grab_uses_low_memory_decoder_flags(monkeypatch):
+    fake = FakeFfmpeg()
+    monkeypatch.setattr(cutter.subprocess, "run", fake)
+
+    frame = cutter._grab_thumbnail_frame("/media/x.webm", 50.0, 90)
+
+    assert frame == FakeFfmpeg.fill_for("50.000")
+    cmd = fake.grab_cmds[0]
+    input_at = cmd.index("-i")
+    before_input = cmd[:input_at]
+    assert _arg_after(before_input, "-skip_frame") == "nokey"
+    assert _arg_after(before_input, "-threads") == "1"
+    assert _arg_after(before_input, "-ss") == "50.000"
+    assert cmd[input_at + 1] == "/media/x.webm"
+    assert _arg_after(cmd, "-vf") == (
+        "scale=160:90:force_original_aspect_ratio=decrease,"
+        "pad=160:90:(ow-iw)/2:(oh-ih)/2,setsar=1"
+    )
+    assert _arg_after(cmd, "-frames:v") == "1"
+    assert _arg_after(cmd, "-f") == "rawvideo"
+    assert _arg_after(cmd, "-pix_fmt") == "rgb24"
+    assert cmd[-1] == "pipe:1"
+    assert fake.grab_kwargs[0]["timeout"] == 30
+
+
+def test_grab_returns_none_on_short_output(monkeypatch):
+    monkeypatch.setattr(
+        cutter.subprocess,
+        "run",
+        lambda cmd, **kw: types.SimpleNamespace(returncode=0, stdout=b"", stderr=b""),
+    )
+    assert cutter._grab_thumbnail_frame("/media/x.webm", 99.0, 90) is None
+
+
+def test_grab_returns_none_on_timeout(monkeypatch):
+    def hang(cmd, **kw):
+        raise subprocess.TimeoutExpired(cmd, 30)
+
+    monkeypatch.setattr(cutter.subprocess, "run", hang)
+    assert cutter._grab_thumbnail_frame("/media/x.webm", 10.0, 90) is None
+
+
+def test_strip_runs_one_grab_per_position_and_encodes_tile(monkeypatch, probe_4k):
+    fake = FakeFfmpeg()
+    monkeypatch.setattr(cutter.subprocess, "run", fake)
+
+    result = cutter.generate_thumbnail_strip("/media/x.webm", count=5)
+
+    assert result == b"JPEG"
+    positions = sorted(_arg_after(c, "-ss") for c in fake.grab_cmds)
+    assert positions == ["0.000", "20.000", "40.000", "60.000", "80.000"]
+    assert len(fake.final_calls) == 1
+    final_cmd, final_kwargs = fake.final_calls[0]
+    assert _arg_after(final_cmd, "-f") == "rawvideo"
+    assert _arg_after(final_cmd, "-pix_fmt") == "rgb24"
+    assert _arg_after(final_cmd, "-s") == "160x90"
+    assert _arg_after(final_cmd, "-i") == "pipe:0"
+    assert _arg_after(final_cmd, "-vf") == "tile=5x1"
+    assert _arg_after(final_cmd, "-frames:v") == "1"
+    assert _arg_after(final_cmd, "-q:v") == "5"
+    expected = b"".join(
+        FakeFfmpeg.fill_for(p) for p in ["0.000", "20.000", "40.000", "60.000", "80.000"]
+    )
+    assert final_kwargs["input"] == expected
+
+
+def test_strip_never_exceeds_parallel_cap(monkeypatch, probe_4k):
+    fake = FakeFfmpeg(delay=0.05)
+    monkeypatch.setattr(cutter.subprocess, "run", fake)
+
+    cutter.generate_thumbnail_strip("/media/x.webm", count=12)
+
+    assert len(fake.grab_cmds) == 12
+    assert 1 < fake.max_in_flight <= 4
+
+
+def test_failed_position_becomes_black_tile(monkeypatch, probe_4k):
+    fake = FakeFfmpeg(fail_positions={"40.000"})
+    monkeypatch.setattr(cutter.subprocess, "run", fake)
+
+    cutter.generate_thumbnail_strip("/media/x.webm", count=5)
+
+    raw = fake.final_calls[0][1]["input"]
+    tiles = [raw[i * TILE_BYTES : (i + 1) * TILE_BYTES] for i in range(5)]
+    assert tiles[2] == bytes(TILE_BYTES)
+    assert tiles[1] == FakeFfmpeg.fill_for("20.000")
+    assert tiles[3] == FakeFfmpeg.fill_for("60.000")
+
+
+def test_all_positions_failed_raises(monkeypatch, probe_4k):
+    fake = FakeFfmpeg(all_fail=True)
+    monkeypatch.setattr(cutter.subprocess, "run", fake)
+
+    with pytest.raises(RuntimeError, match="thumbnail"):
+        cutter.generate_thumbnail_strip("/media/x.webm", count=5)
+    assert fake.final_calls == []
+
+
+def test_final_encode_failure_raises(monkeypatch, probe_4k):
+    fake = FakeFfmpeg(final_rc=1)
+    monkeypatch.setattr(cutter.subprocess, "run", fake)
+
+    with pytest.raises(RuntimeError, match="boom"):
+        cutter.generate_thumbnail_strip("/media/x.webm", count=5)
+
+
+def test_zero_duration_still_raises(monkeypatch):
+    monkeypatch.setattr(
+        cutter, "probe_file", lambda _p: {"duration": 0.0, "width": 1920, "height": 1080}
+    )
+    with pytest.raises(RuntimeError):
+        cutter.generate_thumbnail_strip("/media/x.webm", count=5)
