@@ -1172,7 +1172,7 @@ class TestTranscribeStart:
     """Regression tests for /transcribe/start file selection."""
 
     def _setup(self, monkeypatch, tmp_media_dir, names):
-        import app.main as main_mod
+        import app.lyrics.routes as lyrics_routes_mod
 
         album = tmp_media_dir / "Music" / "SSIO" / "BB.U.M.SS.N"
         album.mkdir(parents=True)
@@ -1180,9 +1180,11 @@ class TestTranscribeStart:
             (album / name).write_bytes(b"\x00" * 100)
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"lyrics", "music"})
-        monkeypatch.setattr(main_mod, "TRANSCRIBER_URL", "http://transcriber:3334")
         monkeypatch.setattr(
-            main_mod, "transcribe_file", lambda **_kwargs: ([], None)
+            "app.core.config.TRANSCRIBER_URL", "http://transcriber:3334"
+        )
+        monkeypatch.setattr(
+            lyrics_routes_mod, "transcribe_file", lambda **_kwargs: ([], None)
         )
         return "SSIO/BB.U.M.SS.N"
 
@@ -1229,6 +1231,27 @@ class TestTranscribeStart:
         assert "event: error_msg" in resp.text
         assert "event: done" in resp.text
 
+    def test_transcribe_error_stream_keeps_sse_headers(
+        self, client, tmp_media_dir, base_label, monkeypatch
+    ):
+        from app.core.sse import sse_headers
+
+        self._setup(monkeypatch, tmp_media_dir, ["01-01 Other.flac"])
+
+        resp = client.post(
+            "/transcribe/start",
+            data={
+                "directory": "does/not/exist",
+                "base": base_label,
+                "output_format": "lrc",
+            },
+        )
+
+        assert resp.headers["content-type"].startswith("text/event-stream")
+        for name, value in sse_headers().items():
+            assert resp.headers[name] == value
+        assert "event: error_msg" in resp.text
+
     def test_rejects_unknown_whisper_model(
         self, client, tmp_media_dir, base_label, monkeypatch
     ):
@@ -1250,12 +1273,12 @@ class TestTranscribeStart:
     def test_overrides_applied_for_single_file(
         self, client, tmp_media_dir, base_label, monkeypatch
     ):
-        import app.main as main_mod
+        import app.lyrics.routes as lyrics_routes_mod
 
         directory = self._setup(monkeypatch, tmp_media_dir, ["01-01 Other.flac"])
         calls: list[dict] = []
         monkeypatch.setattr(
-            main_mod, "transcribe_file", lambda **kw: (calls.append(kw), ([], None))[1]
+            lyrics_routes_mod, "transcribe_file", lambda **kw: (calls.append(kw), ([], None))[1]
         )
 
         resp = client.post(
@@ -1280,14 +1303,14 @@ class TestTranscribeStart:
     def test_overrides_ignored_for_multi_file(
         self, client, tmp_media_dir, base_label, monkeypatch
     ):
-        import app.main as main_mod
+        import app.lyrics.routes as lyrics_routes_mod
 
         directory = self._setup(
             monkeypatch, tmp_media_dir, ["01-01 A.flac", "01-02 B.flac"]
         )
         calls: list[dict] = []
         monkeypatch.setattr(
-            main_mod, "transcribe_file", lambda **kw: (calls.append(kw), ([], None))[1]
+            lyrics_routes_mod, "transcribe_file", lambda **kw: (calls.append(kw), ([], None))[1]
         )
 
         resp = client.post(
