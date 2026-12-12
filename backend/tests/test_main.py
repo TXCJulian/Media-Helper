@@ -362,6 +362,8 @@ class TestDownloaderEndpoints:
             import app.downloader.routes as routes_mod
             importlib.reload(routes_mod)
             import app.main as main_mod
+            import app.cutter.routes as cutter_routes_mod
+            importlib.reload(cutter_routes_mod)
             importlib.reload(main_mod)
 
             with TestClient(main_mod.app) as c:
@@ -406,6 +408,8 @@ class TestDownloaderEndpoints:
             importlib.reload(routes_mod)
             import app.main as main_mod
             import app.directories.watcher as dir_watcher
+            import app.cutter.routes as cutter_routes_mod
+            importlib.reload(cutter_routes_mod)
             importlib.reload(main_mod)
 
             with patch.object(
@@ -447,6 +451,8 @@ class TestEncoderLifespan:
             import app.encoder.routes as encoder_routes_mod
             importlib.reload(encoder_routes_mod)
             import app.main as main_mod
+            import app.cutter.routes as cutter_routes_mod
+            importlib.reload(cutter_routes_mod)
             importlib.reload(main_mod)
 
             with TestClient(main_mod.app) as c:
@@ -482,6 +488,8 @@ class TestEncoderLifespan:
             import app.encoder.routes as encoder_routes_mod
             importlib.reload(encoder_routes_mod)
             import app.main as main_mod
+            import app.cutter.routes as cutter_routes_mod
+            importlib.reload(cutter_routes_mod)
             importlib.reload(main_mod)
 
             with TestClient(main_mod.app) as c:
@@ -517,6 +525,8 @@ class TestEncoderLifespan:
             import app.encoder.routes as encoder_routes_mod
             importlib.reload(encoder_routes_mod)
             import app.main as main_mod
+            import app.cutter.routes as cutter_routes_mod
+            importlib.reload(cutter_routes_mod)
             importlib.reload(main_mod)
 
             with TestClient(main_mod.app) as c:
@@ -578,6 +588,8 @@ class TestEncoderLifespan:
             importlib.reload(encoder_routes_mod)
             import app.encoder.runtime as encoder_runtime_mod
             import app.main as main_mod
+            import app.cutter.routes as cutter_routes_mod
+            importlib.reload(cutter_routes_mod)
             importlib.reload(main_mod)
 
             # EncoderRuntime constructs its watcher *after* encoder_queue.start(), so
@@ -671,6 +683,8 @@ class TestEncoderLifespan:
 
             with patch.object(swap_mod, "sweep_orphans", side_effect=_spy):
                 import app.main as main_mod
+                import app.cutter.routes as cutter_routes_mod
+                importlib.reload(cutter_routes_mod)
                 importlib.reload(main_mod)
                 with TestClient(main_mod.app):
                     pass
@@ -734,6 +748,8 @@ class TestEncoderLifespan:
                  patch.object(queue_mod.EncodeQueue, "start", side_effect=_spy_start, autospec=True), \
                  patch.object(queue_mod.EncodeQueue, "recover", side_effect=_spy_recover, autospec=True):
                 import app.main as main_mod
+                import app.cutter.routes as cutter_routes_mod
+                importlib.reload(cutter_routes_mod)
                 importlib.reload(main_mod)
                 with TestClient(main_mod.app):
                     pass
@@ -749,88 +765,88 @@ class TestEncoderLifespan:
 
 class TestCutterStreamValidation:
     def test_cutter_stream_rejects_invalid_audio_index(self, client, tmp_path, monkeypatch):
-        import app.main as main_mod
+        import app.cutter.routes as cutter_routes_mod
 
         media_file = tmp_path / "clip.mkv"
         media_file.write_bytes(b"demo")
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
-        monkeypatch.setattr(main_mod, "decode_file_id", lambda _file_id: ("server", "", "", "clip.mkv"))
+        monkeypatch.setattr(cutter_routes_mod, "decode_file_id", lambda _file_id: ("server", "", "", "clip.mkv"))
         monkeypatch.setattr(
-            main_mod,
+            cutter_routes_mod,
             "resolve_cutter_path",
             lambda _path, _source, _job_id="", base_label="": str(media_file),
         )
         monkeypatch.setattr(
-            main_mod,
+            cutter_routes_mod,
             "probe_file",
             lambda _path: {
                 "audio_codec": "aac",
                 "audio_streams": [{"index": 1}, {"index": 2}],
             },
         )
-        monkeypatch.setattr(main_mod, "needs_transcoding", lambda *_args, **_kwargs: False)
+        monkeypatch.setattr(cutter_routes_mod, "needs_transcoding", lambda *_args, **_kwargs: False)
 
         resp = client.get("/cutter/stream/demo", params={"audio_stream": 99})
         assert resp.status_code == 400
         assert "Invalid audio stream index" in resp.json()["detail"]
 
     def test_cutter_stream_allows_valid_audio_index(self, client, tmp_path, monkeypatch):
-        import app.main as main_mod
+        import app.cutter.routes as cutter_routes_mod
 
         media_file = tmp_path / "clip.mkv"
         media_file.write_bytes(b"demo")
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
-        monkeypatch.setattr(main_mod, "decode_file_id", lambda _file_id: ("server", "", "", "clip.mkv"))
+        monkeypatch.setattr(cutter_routes_mod, "decode_file_id", lambda _file_id: ("server", "", "", "clip.mkv"))
         monkeypatch.setattr(
-            main_mod,
+            cutter_routes_mod,
             "resolve_cutter_path",
             lambda _path, _source, _job_id="", base_label="": str(media_file),
         )
         monkeypatch.setattr(
-            main_mod,
+            cutter_routes_mod,
             "probe_file",
             lambda _path: {
                 "audio_codec": "aac",
                 "audio_streams": [{"index": 1}, {"index": 2}],
             },
         )
-        monkeypatch.setattr(main_mod, "needs_transcoding", lambda *_args, **_kwargs: False)
+        monkeypatch.setattr(cutter_routes_mod, "needs_transcoding", lambda *_args, **_kwargs: False)
 
         resp = client.get("/cutter/stream/demo", params={"audio_stream": 1})
         assert resp.status_code == 200
         assert resp.content == b"demo"
 
     def test_cutter_stream_does_not_transcode_without_flag(self, client, tmp_path, monkeypatch):
-        import app.main as main_mod
+        import app.cutter.routes as cutter_routes_mod
 
         media_file = tmp_path / "clip.mkv"
         media_file.write_bytes(b"demo")
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
-        monkeypatch.setattr(main_mod, "decode_file_id", lambda _file_id: ("server", "job-1", "", "clip.mkv"))
+        monkeypatch.setattr(cutter_routes_mod, "decode_file_id", lambda _file_id: ("server", "job-1", "", "clip.mkv"))
         monkeypatch.setattr(
-            main_mod,
+            cutter_routes_mod,
             "resolve_cutter_path",
             lambda _path, _source, _job_id="", base_label="": str(media_file),
         )
         monkeypatch.setattr(
-            main_mod,
+            cutter_routes_mod,
             "probe_file",
             lambda _path: {
                 "audio_codec": "dts",
                 "audio_streams": [{"index": 1}],
             },
         )
-        monkeypatch.setattr(main_mod, "needs_transcoding", lambda *_args, **_kwargs: True)
+        monkeypatch.setattr(cutter_routes_mod, "needs_transcoding", lambda *_args, **_kwargs: True)
         transcode_called = False
 
         def _no_transcode(*_args, **_kwargs):
             nonlocal transcode_called
             transcode_called = True
 
-        monkeypatch.setattr(main_mod, "start_background_transcode", _no_transcode)
+        monkeypatch.setattr(cutter_routes_mod, "start_background_transcode", _no_transcode)
 
         resp = client.get("/cutter/stream/demo")
         assert resp.status_code == 200
@@ -838,7 +854,7 @@ class TestCutterStreamValidation:
         assert not transcode_called, "start_background_transcode should not be called without transcode=true"
 
     def test_cutter_stream_transcodes_when_flag_enabled(self, client, tmp_path, monkeypatch):
-        import app.main as main_mod
+        import app.cutter.routes as cutter_routes_mod
 
         media_file = tmp_path / "clip.mkv"
         preview_file = tmp_path / "preview.mp4"
@@ -846,30 +862,30 @@ class TestCutterStreamValidation:
         preview_file.write_bytes(b"preview")
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
-        monkeypatch.setattr(main_mod, "decode_file_id", lambda _file_id: ("server", "job-1", "", "clip.mkv"))
+        monkeypatch.setattr(cutter_routes_mod, "decode_file_id", lambda _file_id: ("server", "job-1", "", "clip.mkv"))
         monkeypatch.setattr(
-            main_mod,
+            cutter_routes_mod,
             "resolve_cutter_path",
             lambda _path, _source, _job_id="", base_label="": str(media_file),
         )
         monkeypatch.setattr(
-            main_mod,
+            cutter_routes_mod,
             "probe_file",
             lambda _path: {
                 "audio_codec": "dts",
                 "audio_streams": [{"index": 1}],
             },
         )
-        monkeypatch.setattr(main_mod, "needs_transcoding", lambda *_args, **_kwargs: True)
-        monkeypatch.setattr(main_mod, "get_preview_status", lambda *_args, **_kwargs: {"state": "idle"})
-        monkeypatch.setattr(main_mod, "get_preview_path_if_ready", lambda *_args, **_kwargs: str(preview_file))
+        monkeypatch.setattr(cutter_routes_mod, "needs_transcoding", lambda *_args, **_kwargs: True)
+        monkeypatch.setattr(cutter_routes_mod, "get_preview_status", lambda *_args, **_kwargs: {"state": "idle"})
+        monkeypatch.setattr(cutter_routes_mod, "get_preview_path_if_ready", lambda *_args, **_kwargs: str(preview_file))
         transcode_called = False
 
         def _fake_transcode(*_args, **_kwargs):
             nonlocal transcode_called
             transcode_called = True
 
-        monkeypatch.setattr(main_mod, "start_background_transcode", _fake_transcode)
+        monkeypatch.setattr(cutter_routes_mod, "start_background_transcode", _fake_transcode)
 
         resp = client.get("/cutter/stream/demo", params={"transcode": "true"})
         assert resp.status_code == 200
@@ -877,30 +893,30 @@ class TestCutterStreamValidation:
         assert transcode_called, "start_background_transcode should be called when transcode=true"
 
     def test_stream_returns_409_when_preview_not_ready(self, client, tmp_path, monkeypatch):
-        import app.main as main_mod
+        import app.cutter.routes as cutter_routes_mod
 
         media_file = tmp_path / "clip.mp4"
         media_file.write_bytes(b"demo")
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
-        monkeypatch.setattr(main_mod, "decode_file_id", lambda _file_id: ("server", "job-1", "", "clip.mp4"))
+        monkeypatch.setattr(cutter_routes_mod, "decode_file_id", lambda _file_id: ("server", "job-1", "", "clip.mp4"))
         monkeypatch.setattr(
-            main_mod,
+            cutter_routes_mod,
             "resolve_cutter_path",
             lambda _path, _source, _job_id="", base_label="": str(media_file),
         )
         monkeypatch.setattr(
-            main_mod,
+            cutter_routes_mod,
             "probe_file",
             lambda _path: {
                 "audio_codec": "dts",
                 "audio_streams": [{"index": 1}],
             },
         )
-        monkeypatch.setattr(main_mod, "needs_transcoding", lambda *_args, **_kwargs: True)
-        monkeypatch.setattr(main_mod, "get_preview_status", lambda *_args, **_kwargs: {"state": "idle"})
-        monkeypatch.setattr(main_mod, "get_preview_path_if_ready", lambda *_args, **_kwargs: None)
-        monkeypatch.setattr(main_mod, "start_background_transcode", lambda *_args, **_kwargs: None)
+        monkeypatch.setattr(cutter_routes_mod, "needs_transcoding", lambda *_args, **_kwargs: True)
+        monkeypatch.setattr(cutter_routes_mod, "get_preview_status", lambda *_args, **_kwargs: {"state": "idle"})
+        monkeypatch.setattr(cutter_routes_mod, "get_preview_path_if_ready", lambda *_args, **_kwargs: None)
+        monkeypatch.setattr(cutter_routes_mod, "start_background_transcode", lambda *_args, **_kwargs: None)
 
         resp = client.get("/cutter/stream/demo", params={"transcode": "true"})
         assert resp.status_code == 409
@@ -908,27 +924,27 @@ class TestCutterStreamValidation:
 
 class TestCutterPreviewStatus:
     def test_preview_status_non_transcoding_is_done(self, client, tmp_path, monkeypatch):
-        import app.main as main_mod
+        import app.cutter.routes as cutter_routes_mod
 
         media_file = tmp_path / "clip.mp4"
         media_file.write_bytes(b"demo")
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
-        monkeypatch.setattr(main_mod, "decode_file_id", lambda _file_id: ("server", "", "", "clip.mp4"))
+        monkeypatch.setattr(cutter_routes_mod, "decode_file_id", lambda _file_id: ("server", "", "", "clip.mp4"))
         monkeypatch.setattr(
-            main_mod,
+            cutter_routes_mod,
             "resolve_cutter_path",
             lambda _path, _source, _job_id="", base_label="": str(media_file),
         )
         monkeypatch.setattr(
-            main_mod,
+            cutter_routes_mod,
             "probe_file",
             lambda _path: {
                 "audio_codec": "aac",
                 "audio_streams": [{"index": 1}],
             },
         )
-        monkeypatch.setattr(main_mod, "needs_transcoding", lambda *_args, **_kwargs: False)
+        monkeypatch.setattr(cutter_routes_mod, "needs_transcoding", lambda *_args, **_kwargs: False)
 
         resp = client.get("/cutter/preview-status/demo")
         assert resp.status_code == 200
@@ -940,14 +956,14 @@ class TestCutterPreviewStatus:
 
 class TestCutterDeleteJob:
     def test_delete_job_returns_conflict_for_busy_job(self, client, monkeypatch):
-        import app.main as main_mod
+        import app.cutter.routes as cutter_routes_mod
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
 
         def fake_delete_job(_job_id):
             raise RuntimeError("Job is still busy and could not be deleted")
 
-        monkeypatch.setattr(main_mod, "delete_job", fake_delete_job)
+        monkeypatch.setattr(cutter_routes_mod, "delete_job", fake_delete_job)
 
         resp = client.delete("/cutter/jobs/11111111-1111-1111-1111-111111111111")
 
@@ -1090,7 +1106,7 @@ class TestCutterStatusEndpoint:
         assert len(calls) == 1
 
     def test_absent_when_cutter_feature_disabled(self, client, monkeypatch):
-        import app.main as main_mod
+        import app.cutter.routes as cutter_routes_mod
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes"})
 
@@ -1101,14 +1117,14 @@ class TestCutterStatusEndpoint:
 
 class TestCutterValidation:
     def test_cutter_cut_rejects_out_point_before_in_point(self, client, tmp_path, monkeypatch):
-        import app.main as main_mod
+        import app.cutter.routes as cutter_routes_mod
 
         media_file = tmp_path / "clip.mp4"
         media_file.write_bytes(b"demo")
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
-        monkeypatch.setattr(main_mod, "get_job_dir", lambda _job_id: str(tmp_path))
-        monkeypatch.setattr(main_mod, "resolve_cutter_path", lambda *_args, **_kwargs: str(media_file))
+        monkeypatch.setattr(cutter_routes_mod, "get_job_dir", lambda _job_id: str(tmp_path))
+        monkeypatch.setattr(cutter_routes_mod, "resolve_cutter_path", lambda *_args, **_kwargs: str(media_file))
 
         resp = client.post(
             "/cutter/cut",
@@ -1127,23 +1143,23 @@ class TestCutterValidation:
         assert "out_point" in resp.json()["detail"]
 
     def test_resolve_cutter_path_blocks_server_traversal(self, client, base_label):
-        import app.main as main_mod
+        import app.cutter.routes as cutter_routes_mod
         from fastapi import HTTPException
 
         with pytest.raises(HTTPException) as exc_info:
-            main_mod.resolve_cutter_path("../../../etc/passwd", "server", base_label=base_label)
+            cutter_routes_mod.resolve_cutter_path("../../../etc/passwd", "server", base_label=base_label)
 
         assert exc_info.value.status_code == 400
 
     def test_cutter_cut_rejects_invalid_audio_track_codec(self, client, tmp_path, monkeypatch):
-        import app.main as main_mod
+        import app.cutter.routes as cutter_routes_mod
 
         media_file = tmp_path / "test.mp4"
         media_file.write_bytes(b"demo")
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
-        monkeypatch.setattr(main_mod, "get_job_dir", lambda _job_id: str(tmp_path))
-        monkeypatch.setattr(main_mod, "resolve_cutter_path", lambda *_args, **_kwargs: str(media_file))
+        monkeypatch.setattr(cutter_routes_mod, "get_job_dir", lambda _job_id: str(tmp_path))
+        monkeypatch.setattr(cutter_routes_mod, "resolve_cutter_path", lambda *_args, **_kwargs: str(media_file))
 
         audio_tracks = json.dumps([
             {"index": 1, "mode": "reencode", "codec": "evil_codec"}
@@ -1438,7 +1454,7 @@ class TestCutterJobListEnrichment:
         self, client, tmp_path, monkeypatch, base_label
     ):
         import app.core.config as config_mod
-        import app.main as main_mod
+        import app.cutter.routes as cutter_routes_mod
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"cutter"})
         jobs_dir = tmp_path / "cutter-jobs"
@@ -1446,8 +1462,8 @@ class TestCutterJobListEnrichment:
         self._write_job(jobs_dir, job_id, base_label)
         monkeypatch.setattr(config_mod, "CUTTER_JOBS_DIR", str(jobs_dir))
 
-        single = main_mod.cutter_get_job(job_id)
-        listed = main_mod.cutter_list_jobs()["jobs"]
+        single = cutter_routes_mod.cutter_get_job(job_id)
+        listed = cutter_routes_mod.cutter_list_jobs()["jobs"]
 
         assert single.get("source_file_id"), "single-job endpoint should compute a file id"
         assert len(listed) == 1
