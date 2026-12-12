@@ -14,7 +14,6 @@ from app.core.hwaccel import (
     get_hwaccel_input_args,
     resolve_video_encoder,
 )
-from app.cutter.cut import _audio_relative_index
 from app.cutter.jobs import (
     _derive_job_status,
     get_job_meta_lock,
@@ -48,92 +47,6 @@ logger = logging.getLogger(__name__)
 
 _PREVIEW_X264_PRESET = "superfast"
 _PREVIEW_MAX_THREADS = "2"
-
-
-def transcode_for_preview(
-    filepath: str, audio_stream_index: int | None = None
-) -> subprocess.Popen:
-    """Remux/transcode into fragmented MP4 for browser-compatible streaming.
-
-    Video is stream-copied only when browser-compatible, otherwise re-encoded
-    to H.264. Audio is copied when browser-compatible, or transcoded to AAC.
-    Subtitle streams are dropped (often incompatible with MP4).
-    """
-    info = probe_file(filepath)
-    has_video = info.get("video_codec") is not None
-
-    # Determine audio codec and channel count for the selected stream
-    audio_streams = info.get("audio_streams", [])
-    audio_channels = 0
-    if audio_stream_index is not None and audio_streams:
-        sel = next((s for s in audio_streams if s["index"] == audio_stream_index), None)
-        audio_codec = (
-            sel["codec"] if sel else info.get("audio_codec", "unknown")
-        ).lower()
-        audio_channels = sel.get("channels", 0) if sel else 0
-    else:
-        audio_codec = info.get("audio_codec", "unknown").lower()
-        first_audio = audio_streams[0] if audio_streams else None
-        audio_channels = first_audio.get("channels", 0) if first_audio else 0
-
-    video_codec = str(info.get("video_codec") or "").lower()
-    needs_video_reencode = has_video and video_codec not in _BROWSER_VIDEO_CODECS
-
-    # Check if GPU encoder is actually available before adding HW decode args
-    _uses_gpu = needs_video_reencode and resolve_video_encoder("libx264") != "libx264"
-
-    cmd = ["ffmpeg", "-nostdin", "-loglevel", "warning"]
-    if _uses_gpu:
-        cmd += get_hwaccel_input_args()
-    cmd += ["-i", filepath]
-
-    # Map specific streams when audio stream is selected
-    if audio_stream_index is not None:
-        if has_video:
-            cmd += ["-map", "0:v:0"]
-        rel = _audio_relative_index(audio_streams, audio_stream_index)
-        cmd += ["-map", f"0:a:{rel}"]
-    elif has_video:
-        pass  # default mapping picks first video + first audio
-
-    if has_video:
-        if video_codec in _BROWSER_VIDEO_CODECS:
-            cmd += ["-c:v", "copy"]
-        else:
-            cmd += build_video_encode_args(
-                "libx264",
-                crf="23",
-                preset=_PREVIEW_X264_PRESET,
-                pix_fmt="yuv420p",
-            )
-            cmd += ["-threads", _PREVIEW_MAX_THREADS]
-    else:
-        cmd += ["-vn"]
-
-    # Copy audio if MP4-muxable, otherwise transcode to AAC
-    if audio_codec in _MP4_AUDIO_PASSTHROUGH:
-        cmd += ["-c:a", "copy"]
-    else:
-        cmd += ["-c:a", "aac", "-b:a", "192k"]
-        # AAC doesn't support height/object channels (e.g. 5.1.2 Atmos
-        # layouts), so downmix to stereo when channels > 6.
-        if audio_channels > 6:
-            cmd += ["-ac", "2"]
-
-    cmd += [
-        "-sn",  # Drop subtitles (ASS/SSA not MP4-compatible)
-        "-f",
-        "mp4",
-        "-movflags",
-        "frag_keyframe+empty_moov+default_base_moof",
-        "pipe:1",
-    ]
-
-    return subprocess.Popen(
-        cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
 
 
 def _preview_cache_key(filepath: str) -> str:
