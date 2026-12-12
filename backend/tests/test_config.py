@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 
 def _reload_config(**env_overrides):
-    """Reload config module (and get_dirs which imports from it) with given env vars."""
+    """Reload config module (and app.directories.scanner which imports from it) with given env vars."""
     import importlib
     import app.core.config as config_mod
     import app.directories.scanner as get_dirs_mod

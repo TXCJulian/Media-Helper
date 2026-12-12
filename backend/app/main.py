@@ -5,7 +5,6 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.auth.middleware import AuthMiddleware
 from app.auth.routes import router as auth_router
-from app.core.config import ALLOWED_ORIGINS, AUTH_ENABLED
 from app.core import config
 from app.core.lifespan import lifespan
 from app.cutter.routes import router as cutter_router
@@ -41,15 +40,15 @@ app.include_router(auth_router)
 
 # Auth added FIRST (inner), CORS added SECOND (outer) - LIFO means CORS runs first
 app.add_middleware(AuthMiddleware)
-_cors_credentials = AUTH_ENABLED and "*" not in ALLOWED_ORIGINS
-if not _cors_credentials and AUTH_ENABLED:
+_cors_credentials = config.AUTH_ENABLED and "*" not in config.ALLOWED_ORIGINS
+if not _cors_credentials and config.AUTH_ENABLED:
     logger.warning(
         "ALLOWED_ORIGINS contains '*' but AUTH is enabled - credentials cannot be sent. "
         "Set explicit origins in ALLOWED_ORIGINS for auth to work correctly."
     )
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
+    allow_origins=config.ALLOWED_ORIGINS,
     allow_credentials=_cors_credentials,
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type", "X-File-Name"],
