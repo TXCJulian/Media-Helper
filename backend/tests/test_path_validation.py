@@ -2,7 +2,7 @@
 import os
 import pytest
 from fastapi import HTTPException
-from app.main import validate_path
+from app.core.paths import validate_path
 
 
 class TestValidatePath:

@@ -354,7 +354,7 @@ class TestDownloaderEndpoints:
         }):
             import app.core.config as config_mod
             importlib.reload(config_mod)
-            import app.auth as auth_mod
+            import app.auth.session as auth_mod
             importlib.reload(auth_mod)
             import app.downloader.routes as routes_mod
             importlib.reload(routes_mod)
@@ -397,7 +397,7 @@ class TestDownloaderEndpoints:
         }):
             import app.core.config as config_mod
             importlib.reload(config_mod)
-            import app.auth as auth_mod
+            import app.auth.session as auth_mod
             importlib.reload(auth_mod)
             import app.downloader.routes as routes_mod
             importlib.reload(routes_mod)
@@ -438,7 +438,7 @@ class TestEncoderLifespan:
         }):
             import app.core.config as config_mod
             importlib.reload(config_mod)
-            import app.auth as auth_mod
+            import app.auth.session as auth_mod
             importlib.reload(auth_mod)
             import app.encoder.routes as encoder_routes_mod
             importlib.reload(encoder_routes_mod)
@@ -473,7 +473,7 @@ class TestEncoderLifespan:
         }):
             import app.core.config as config_mod
             importlib.reload(config_mod)
-            import app.auth as auth_mod
+            import app.auth.session as auth_mod
             importlib.reload(auth_mod)
             import app.encoder.routes as encoder_routes_mod
             importlib.reload(encoder_routes_mod)
@@ -508,7 +508,7 @@ class TestEncoderLifespan:
         }):
             import app.core.config as config_mod
             importlib.reload(config_mod)
-            import app.auth as auth_mod
+            import app.auth.session as auth_mod
             importlib.reload(auth_mod)
             import app.encoder.routes as encoder_routes_mod
             importlib.reload(encoder_routes_mod)
@@ -568,7 +568,7 @@ class TestEncoderLifespan:
         }):
             import app.core.config as config_mod
             importlib.reload(config_mod)
-            import app.auth as auth_mod
+            import app.auth.session as auth_mod
             importlib.reload(auth_mod)
             import app.encoder.routes as encoder_routes_mod
             importlib.reload(encoder_routes_mod)
@@ -641,7 +641,7 @@ class TestEncoderLifespan:
         }):
             import app.core.config as config_mod
             importlib.reload(config_mod)
-            import app.auth as auth_mod
+            import app.auth.session as auth_mod
             importlib.reload(auth_mod)
             import app.encoder.routes as encoder_routes_mod
             importlib.reload(encoder_routes_mod)
@@ -702,7 +702,7 @@ class TestEncoderLifespan:
         }):
             import app.core.config as config_mod
             importlib.reload(config_mod)
-            import app.auth as auth_mod
+            import app.auth.session as auth_mod
             importlib.reload(auth_mod)
             import app.encoder.queue as queue_mod
             import app.encoder.routes as encoder_routes_mod

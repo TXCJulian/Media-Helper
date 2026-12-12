@@ -86,7 +86,7 @@ def client(tmp_media_dir, tmp_path):
         import importlib
         import app.core.config as config_mod
         importlib.reload(config_mod)
-        import app.auth as auth_mod
+        import app.auth.session as auth_mod
         importlib.reload(auth_mod)
         import app.get_dirs as get_dirs_mod
         importlib.reload(get_dirs_mod)

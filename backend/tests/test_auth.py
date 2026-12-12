@@ -27,7 +27,7 @@ def auth_client(tmp_media_dir):
     with patch.dict(os.environ, env):
         import app.core.config as config_mod
         importlib.reload(config_mod)
-        import app.auth as auth_mod
+        import app.auth.session as auth_mod
         importlib.reload(auth_mod)
         import app.get_dirs as get_dirs_mod
         importlib.reload(get_dirs_mod)
@@ -53,7 +53,7 @@ def noauth_client(tmp_media_dir):
     with patch.dict(os.environ, env):
         import app.core.config as config_mod
         importlib.reload(config_mod)
-        import app.auth as auth_mod
+        import app.auth.session as auth_mod
         importlib.reload(auth_mod)
         import app.get_dirs as get_dirs_mod
         importlib.reload(get_dirs_mod)
@@ -166,3 +166,9 @@ class TestAuthDisabled:
     def test_login_returns_404_when_disabled(self, noauth_client):
         resp = _do_login(noauth_client)
         assert resp.status_code == 404
+
+
+def test_auth_exemptions_survive_the_move(auth_client):
+    assert auth_client.get("/health").status_code == 200
+    assert auth_client.get("/auth/status").status_code == 200
+    assert auth_client.get("/config").status_code == 401

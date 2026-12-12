@@ -38,7 +38,7 @@ def client(tmp_path):
         import app.core.config as config_mod
 
         importlib.reload(config_mod)
-        import app.auth as auth_mod
+        import app.auth.session as auth_mod
 
         importlib.reload(auth_mod)
         import app.downloader.ydl as ydl_mod
