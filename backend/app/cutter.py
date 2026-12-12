@@ -358,6 +358,26 @@ def _estimate_video_bitrate(
     return max(0, total - audio_total)
 
 
+def _stream_rotation(stream: dict) -> int:
+    """Clockwise display rotation in degrees (0/90/180/270) of a video stream.
+
+    Newer ffprobe reports it as display-matrix side data, older builds as the
+    ``rotate`` tag; ffmpeg autorotates decoded frames by this amount.
+    """
+    raw = None
+    for side_data in stream.get("side_data_list") or []:
+        if "rotation" in side_data:
+            raw = side_data["rotation"]
+            break
+    if raw is None:
+        raw = (stream.get("tags") or {}).get("rotate")
+    try:
+        degrees = round(float(raw)) if raw is not None else 0
+    except (TypeError, ValueError):
+        return 0
+    return degrees % 360
+
+
 def probe_file(filepath: str) -> dict:
     """Run ffprobe and return parsed media info."""
     cmd = [
@@ -422,6 +442,8 @@ def probe_file(filepath: str) -> dict:
                     if dar_width > 0 and dar_height > 0:
                         display_aspect_ratio = f"{dar_width} / {dar_height}"
 
+    rotation = _stream_rotation(video_stream) if video_stream else 0
+
     audio_streams = [
         {
             "index": int(s["index"]),
@@ -454,6 +476,7 @@ def probe_file(filepath: str) -> dict:
             else None
         ),
         "display_aspect_ratio": display_aspect_ratio,
+        "rotation": rotation,
         "sample_rate": first_audio["sample_rate"] if first_audio else 0,
         "video_bitrate": (
             _estimate_video_bitrate(video_stream, fmt, audio_streams)
@@ -2686,21 +2709,38 @@ def cut_file(
 _THUMB_WIDTH = 160
 _THUMB_FALLBACK_HEIGHT = 90
 _THUMB_MAX_PARALLEL = 4
+_THUMB_MAX_HEIGHT = 320
 _THUMB_GRAB_TIMEOUT = 30
+# Whole strip, so a slow share or a busy slot pool can't hold a request (and
+# the threadpool slot behind it) for minutes; positions not reached in time
+# become black tiles.
+_THUMB_STRIP_DEADLINE = 90
+_THUMB_STDERR_TAIL = 300
 # Process-wide: concurrent strip requests share these slots, so the number of
 # live decoders stays bounded however many users or files are open.
 _thumb_grab_slots = threading.BoundedSemaphore(_THUMB_MAX_PARALLEL)
 
 
-def _thumb_tile_height(width: int | None, height: int | None) -> int:
-    """Tile height for a 160 px wide thumbnail, kept even for rgb24/yuv."""
+def _thumb_tile_height(
+    width: int | None, height: int | None, rotation: int = 0
+) -> int:
+    """Tile height for a 160 px wide thumbnail, kept even and capped.
+
+    ``width``/``height`` are the stored dimensions; for 90/270 rotation ffmpeg
+    autorotates, so they are swapped. The cap keeps a bogus probe (e.g.
+    100x10000) from producing huge raw tiles; scale+pad fit the frame inside.
+    """
     if not width or not height or width <= 0 or height <= 0:
         return _THUMB_FALLBACK_HEIGHT
-    tile_h = round(_THUMB_WIDTH * height / width)
+    if rotation % 180 == 90:
+        width, height = height, width
+    tile_h = min(round(_THUMB_WIDTH * height / width), _THUMB_MAX_HEIGHT)
     return max(2, tile_h - tile_h % 2)
 
 
-def _grab_thumbnail_frame(filepath: str, position: float, tile_h: int) -> bytes | None:
+def _grab_thumbnail_frame(
+    filepath: str, position: float, tile_h: int, deadline: float | None = None
+) -> bytes | None:
     """Decode the keyframe at or before ``position`` as a 160 x ``tile_h`` tile.
 
     ``-noaccurate_seek`` keeps the keyframe the seek lands on; with accurate
@@ -2727,7 +2767,7 @@ def _grab_thumbnail_frame(filepath: str, position: float, tile_h: int) -> bytes 
         "-i",
         filepath,
         "-map",
-        "0:v:0",
+        "0:V:0",
         "-frames:v",
         "1",
         "-vf",
@@ -2742,16 +2782,40 @@ def _grab_thumbnail_frame(filepath: str, position: float, tile_h: int) -> bytes 
         "rgb24",
         "pipe:1",
     ]
+    def remaining() -> float:
+        if deadline is None:
+            return float(_THUMB_GRAB_TIMEOUT)
+        return min(float(_THUMB_GRAB_TIMEOUT), deadline - time.monotonic())
+
+    if remaining() <= 0 or not _thumb_grab_slots.acquire(timeout=remaining()):
+        logger.warning(
+            "Thumbnail grab at %.3fs skipped: strip deadline reached for %s",
+            position,
+            filepath,
+        )
+        return None
     try:
-        with _thumb_grab_slots:
-            result = subprocess.run(
-                cmd, capture_output=True, timeout=_THUMB_GRAB_TIMEOUT, check=False
-            )
+        timeout = remaining()
+        if timeout <= 0:
+            return None
+        result = subprocess.run(cmd, capture_output=True, timeout=timeout, check=False)
     except subprocess.TimeoutExpired:
         logger.warning("Thumbnail grab timed out at %.3fs for %s", position, filepath)
         return None
+    finally:
+        _thumb_grab_slots.release()
     expected = _THUMB_WIDTH * tile_h * 3
     if result.returncode != 0 or len(result.stdout) != expected:
+        tail = result.stderr[-_THUMB_STDERR_TAIL:].decode(errors="replace").strip()
+        logger.warning(
+            "Thumbnail grab at %.3fs failed for %s (exit %s, %d of %d bytes): %s",
+            position,
+            filepath,
+            result.returncode,
+            len(result.stdout),
+            expected,
+            tail,
+        )
         return None
     return result.stdout
 
@@ -2771,11 +2835,17 @@ def generate_thumbnail_strip(filepath: str, count: int = 30) -> bytes:
     if duration <= 0:
         raise RuntimeError("Cannot generate thumbnails for zero-duration file")
 
-    tile_h = _thumb_tile_height(info.get("width"), info.get("height"))
+    tile_h = _thumb_tile_height(
+        info.get("width"), info.get("height"), info.get("rotation") or 0
+    )
     positions = [(i / count) * duration for i in range(count)]
+    deadline = time.monotonic() + _THUMB_STRIP_DEADLINE
     with ThreadPoolExecutor(max_workers=min(_THUMB_MAX_PARALLEL, count)) as pool:
         frames = list(
-            pool.map(lambda pos: _grab_thumbnail_frame(filepath, pos, tile_h), positions)
+            pool.map(
+                lambda pos: _grab_thumbnail_frame(filepath, pos, tile_h, deadline),
+                positions,
+            )
         )
 
     failed = sum(1 for frame in frames if frame is None)
