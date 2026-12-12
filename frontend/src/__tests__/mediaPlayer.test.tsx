@@ -150,6 +150,22 @@ describe('MediaPlayer', () => {
     expect(video).toBeTruthy()
     expect(video?.getAttribute('style')).toContain('aspect-ratio: 16 / 9')
   })
+
+  it('clips the bottom edge of the video inside a rounded wrapper', () => {
+    // Hardware decoders pad frames to 16-row blocks (812 -> 816, 1080 -> 1088).
+    // When Chrome scales the video to a fractional height it can blend those
+    // uninitialised rows into the last visible line: random coloured pixels
+    // along the bottom edge. Hanging the video 3px below an overflow-hidden
+    // wrapper keeps that line out of view; the wrapper carries the rounding
+    // so the bottom corners stay rounded.
+    const { container } = render(<MediaPlayer {...baseProps({ needsTranscoding: false })} />)
+
+    const video = container.querySelector('video')
+    const wrapper = video?.parentElement
+    expect(video?.className).toContain('-mb-[3px]')
+    expect(wrapper?.className).toContain('overflow-hidden')
+    expect(wrapper?.className).toContain('rounded-xl')
+  })
 })
 
 describe('trim bounds with an unset out point', () => {
