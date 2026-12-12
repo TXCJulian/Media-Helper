@@ -2825,7 +2825,11 @@ def generate_thumbnail_strip(filepath: str, count: int = 30) -> bytes:
 
     Each position is grabbed by its own short-lived, single-threaded ffmpeg
     that decodes keyframes only, with at most ``_THUMB_MAX_PARALLEL`` running
-    at once across the whole process; the tiles are then stitched into one JPEG. Opening the file N
+    at once across the whole process; the tiles are then stitched into one JPEG.
+    Deliberate trade-off: a tile shows the keyframe at or before its position
+    (up to one GOP early), not the exact frame. Exact seeking measured ~3x the
+    memory per grab for a 160 px navigation strip; frame-accurate cutting is
+    done on the video and waveform, not the strip. Opening the file N
     times inside one ffmpeg (one decoder per input) peaked at ~10 GB on a 4K
     AV1 source and got the backend OOM-killed.
     """
