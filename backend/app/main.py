@@ -33,9 +33,11 @@ from app.core import config
 from app.core.paths import require_feature, validate_path
 from app.cutter.audio_preview import (
     get_audio_track_preview,
-    get_audio_transcode_status,
     get_track_preview,
     get_track_remux,
+)
+from app.cutter.audio_transcode import (
+    get_audio_transcode_status,
     start_background_audio_transcode,
     wait_for_audio_transcode,
 )
