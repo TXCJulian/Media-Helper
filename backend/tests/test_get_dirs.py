@@ -1,7 +1,7 @@
 """Tests for directory scanning logic."""
 import os
 import pytest
-from app.get_dirs import ExpiringCache, get_dirs, has_valid_files
+from app.directories.scanner import ExpiringCache, get_dirs, has_valid_files
 
 
 def test_expiring_cache_reuses_value_until_ttl_then_reloads():
@@ -85,7 +85,7 @@ class TestGetDirs:
             walked_roots.append(os.fspath(path))
             return real_walk(path)
 
-        monkeypatch.setattr("app.get_dirs.os.walk", recording_walk)
+        monkeypatch.setattr("app.directories.scanner.os.walk", recording_walk)
 
         assert get_dirs(str(tmp_path), {".mkv"}) == ["show", "show/season01"]
         assert walked_roots == [str(tmp_path)]
@@ -137,3 +137,16 @@ class TestGetDirs:
 
         result = get_dirs(str(tmp_path), {".mp4"})
         assert result == sorted(result)
+
+
+class TestWatchersLifecycle:
+    def test_watchers_stop_on_shutdown(self, client):
+        import app.directories.watcher as dir_watcher
+
+        observers = list(dir_watcher._observers)
+        assert observers
+        assert all(obs.is_alive() for obs in observers)
+
+        client.__exit__(None, None, None)
+
+        assert all(not obs.is_alive() for obs in observers)

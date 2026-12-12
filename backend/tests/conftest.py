@@ -88,8 +88,12 @@ def client(tmp_media_dir, tmp_path):
         importlib.reload(config_mod)
         import app.auth.session as auth_mod
         importlib.reload(auth_mod)
-        import app.get_dirs as get_dirs_mod
+        import app.directories.scanner as get_dirs_mod
         importlib.reload(get_dirs_mod)
+        import app.directories.watcher as dir_watcher_mod
+        importlib.reload(dir_watcher_mod)
+        import app.directories.routes as dir_routes_mod
+        importlib.reload(dir_routes_mod)
         # routes.py copies config values into its own namespace at import time,
         # so it must be reloaded after config for those paths to take effect.
         import app.downloader.ydl as ydl_mod

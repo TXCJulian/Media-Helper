@@ -16,7 +16,7 @@ from mutagen.wave import WAVE
 
 from app.core.config import VALID_MUSIC_EXT
 from app.core.fs_utils import collision_safe_path, flush_directory
-from app.get_dirs import has_valid_files
+from app.directories.scanner import has_valid_files
 
 logger = logging.getLogger(__name__)
 

@@ -6,7 +6,7 @@ def _reload_config(**env_overrides):
     """Reload config module (and get_dirs which imports from it) with given env vars."""
     import importlib
     import app.core.config as config_mod
-    import app.get_dirs as get_dirs_mod
+    import app.directories.scanner as get_dirs_mod
     with patch.dict(os.environ, env_overrides, clear=False):
         importlib.reload(config_mod)
         importlib.reload(get_dirs_mod)  # Re-imports BASE_PATHS, BASE_PATH_LABELS
@@ -104,7 +104,7 @@ def test_get_tvshow_dirs_multi_path(tmp_path):
         VALID_VIDEO_EXT=".mp4,.mkv",
     )
 
-    from app.get_dirs import get_tvshow_dirs
+    from app.directories.scanner import get_tvshow_dirs
     result = get_tvshow_dirs()
     paths = [d["path"] for d in result]
     bases = [d["base"] for d in result]
@@ -130,7 +130,7 @@ def test_get_music_dirs_multi_path(tmp_path):
         VALID_MUSIC_EXT=".mp3,.flac",
     )
 
-    from app.get_dirs import get_music_dirs
+    from app.directories.scanner import get_music_dirs
     result = get_music_dirs()
     paths = [d["path"] for d in result]
 
@@ -151,7 +151,7 @@ def test_get_cutter_dirs_multi_path(tmp_path):
         VALID_CUTTER_EXT=".mp4,.mkv",
     )
 
-    from app.get_dirs import get_cutter_dirs
+    from app.directories.scanner import get_cutter_dirs
     result = get_cutter_dirs()
     paths = [d["path"] for d in result]
 
@@ -168,7 +168,7 @@ def test_get_download_dirs_includes_empty_directories_from_every_base(tmp_path):
 
     _reload_config(BASE_PATHS=f"{media1},{media2}")
 
-    from app.get_dirs import get_download_dirs
+    from app.directories.scanner import get_download_dirs
 
     assert get_download_dirs() == [
         {"path": "Documents", "base": "media2"},
@@ -190,7 +190,7 @@ def test_missing_subfolder_skipped(tmp_path):
         VALID_VIDEO_EXT=".mp4",
     )
 
-    from app.get_dirs import get_tvshow_dirs
+    from app.directories.scanner import get_tvshow_dirs
     result = get_tvshow_dirs()
     # media2 has no TV Shows subfolder so it contributes 0 entries
     bases = [d["base"] for d in result]
