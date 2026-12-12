@@ -1,7 +1,7 @@
 """Tests for music renaming logic."""
 import os
 import pytest
-from app.rename_music import (
+from app.rename.music import (
     try_decode_bytes,
     fix_mojibake_if_needed,
     sanitize_tag_value,
@@ -92,7 +92,7 @@ class TestRenameSchema:
     @staticmethod
     def _fake_tags(monkeypatch, tags: dict):
         """Stub tag reading so the schema can be tested without real audio."""
-        import app.rename_music as rm
+        import app.rename.music as rm
 
         monkeypatch.setattr(rm, "load_audio_file", lambda _path: object())
         monkeypatch.setattr(
@@ -100,7 +100,7 @@ class TestRenameSchema:
         )
 
     def test_disc_and_track_are_prefixed(self, tmp_path, monkeypatch):
-        from app.rename_music import rename_music
+        from app.rename.music import rename_music
 
         (tmp_path / "whatever.flac").write_bytes(b"\x00")
         self._fake_tags(
@@ -114,7 +114,7 @@ class TestRenameSchema:
         assert (tmp_path / "D01T13 Illegal, legal, egal....flac").is_file()
 
     def test_track_number_from_x_of_y_form(self, tmp_path, monkeypatch):
-        from app.rename_music import rename_music
+        from app.rename.music import rename_music
 
         (tmp_path / "whatever.mp3").write_bytes(b"\x00")
         self._fake_tags(
@@ -126,7 +126,7 @@ class TestRenameSchema:
         assert (tmp_path / "D02T07 Song.mp3").is_file()
 
     def test_double_digit_disc_number(self, tmp_path, monkeypatch):
-        from app.rename_music import rename_music
+        from app.rename.music import rename_music
 
         (tmp_path / "whatever.flac").write_bytes(b"\x00")
         self._fake_tags(
@@ -138,7 +138,7 @@ class TestRenameSchema:
         assert (tmp_path / "D12T03 Song.flac").is_file()
 
     def test_already_correct_is_not_renamed(self, tmp_path, monkeypatch):
-        from app.rename_music import rename_music
+        from app.rename.music import rename_music
 
         (tmp_path / "D01T05 Song.flac").write_bytes(b"\x00")
         self._fake_tags(
@@ -168,7 +168,7 @@ class TestLeadingInt:
         ],
     )
     def test_parses_leading_integer(self, raw, expected):
-        from app.rename_music import leading_int
+        from app.rename.music import leading_int
 
         assert leading_int(raw) == expected
 
@@ -178,7 +178,7 @@ class TestSidecarLyrics:
 
     @staticmethod
     def _album(tmp_path, monkeypatch, stem="01-01 Mamma Mia", sidecars=(".lrc", ".txt")):
-        import app.rename_music as rm
+        import app.rename.music as rm
 
         (tmp_path / f"{stem}.flac").write_bytes(b"\x00")
         for ext in sidecars:
@@ -189,7 +189,7 @@ class TestSidecarLyrics:
         monkeypatch.setattr(rm, "get_first_tag_value", lambda _a, n: tags.get(n))
 
     def test_rename_keeps_lyrics_alongside_audio(self, tmp_path, monkeypatch):
-        from app.rename_music import rename_music
+        from app.rename.music import rename_music
 
         self._album(tmp_path, monkeypatch)
         rename_music(str(tmp_path), dry_run=False, lyrics_action="rename")
@@ -201,7 +201,7 @@ class TestSidecarLyrics:
         assert not (tmp_path / "01-01 Mamma Mia.txt").exists()
 
     def test_rename_preserves_lyrics_content(self, tmp_path, monkeypatch):
-        from app.rename_music import rename_music
+        from app.rename.music import rename_music
 
         self._album(tmp_path, monkeypatch)
         rename_music(str(tmp_path), dry_run=False, lyrics_action="rename")
@@ -209,7 +209,7 @@ class TestSidecarLyrics:
         assert (tmp_path / "D01T01 Mamma Mia.lrc").read_text(encoding="utf-8") == "lyrics"
 
     def test_delete_removes_lyrics(self, tmp_path, monkeypatch):
-        from app.rename_music import rename_music
+        from app.rename.music import rename_music
 
         self._album(tmp_path, monkeypatch)
         rename_music(str(tmp_path), dry_run=False, lyrics_action="delete")
@@ -219,7 +219,7 @@ class TestSidecarLyrics:
         assert not (tmp_path / "01-01 Mamma Mia.lrc").exists()
 
     def test_default_action_keeps_lyrics(self, tmp_path, monkeypatch):
-        from app.rename_music import rename_music
+        from app.rename.music import rename_music
 
         self._album(tmp_path, monkeypatch)
         rename_music(str(tmp_path), dry_run=False)
@@ -227,7 +227,7 @@ class TestSidecarLyrics:
         assert (tmp_path / "D01T01 Mamma Mia.lrc").is_file()
 
     def test_dry_run_touches_nothing(self, tmp_path, monkeypatch):
-        from app.rename_music import rename_music
+        from app.rename.music import rename_music
 
         self._album(tmp_path, monkeypatch)
         logs, _ = rename_music(str(tmp_path), dry_run=True, lyrics_action="rename")
@@ -237,7 +237,7 @@ class TestSidecarLyrics:
         assert any("D01T01 Mamma Mia.lrc" in line for line in logs)
 
     def test_existing_target_lyric_is_not_clobbered(self, tmp_path, monkeypatch):
-        from app.rename_music import rename_music
+        from app.rename.music import rename_music
 
         self._album(tmp_path, monkeypatch, sidecars=(".lrc",))
         # An unrelated orphan already occupying the destination name.
@@ -252,7 +252,7 @@ class TestSidecarLyrics:
         assert "lyrics" in surviving.values()
 
     def test_invalid_action_rejected(self, tmp_path, monkeypatch):
-        from app.rename_music import rename_music
+        from app.rename.music import rename_music
 
         self._album(tmp_path, monkeypatch)
         with pytest.raises(ValueError):
@@ -265,7 +265,7 @@ class TestSummaryCounts:
     @staticmethod
     def _mixed_album(tmp_path, monkeypatch):
         """2 renameable, 1 already correct, 1 skipped (no title tag)."""
-        import app.rename_music as rm
+        import app.rename.music as rm
 
         per_file = {
             "01-01 Mamma Mia.flac": {
@@ -289,7 +289,7 @@ class TestSummaryCounts:
         )
 
     def test_dry_run_counts_pending_renames(self, tmp_path, monkeypatch):
-        from app.rename_music import rename_music
+        from app.rename.music import rename_music
 
         self._mixed_album(tmp_path, monkeypatch)
         logs, _ = rename_music(str(tmp_path), dry_run=True)
@@ -300,7 +300,7 @@ class TestSummaryCounts:
         assert "1 skipped" in summary
 
     def test_dry_run_summary_matches_real_run(self, tmp_path, monkeypatch):
-        from app.rename_music import rename_music
+        from app.rename.music import rename_music
 
         self._mixed_album(tmp_path, monkeypatch)
         dry_logs, _ = rename_music(str(tmp_path), dry_run=True)
@@ -315,7 +315,7 @@ class TestSummaryCounts:
         assert counts(dry_logs[-1]) == counts(real_logs[-1])
 
     def test_dry_run_leaves_files_untouched(self, tmp_path, monkeypatch):
-        from app.rename_music import rename_music
+        from app.rename.music import rename_music
 
         self._mixed_album(tmp_path, monkeypatch)
         before = sorted(p.name for p in tmp_path.iterdir())

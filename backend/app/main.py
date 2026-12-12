@@ -27,7 +27,6 @@ from app.core.config import (
     ENCODER_WATCH_PATHS,
     MUSIC_FOLDER_NAME,
     TRANSCRIBER_URL,
-    TVSHOW_FOLDER_NAME,
     VALID_CUTTER_EXT,
     VALID_MUSIC_EXT,
     VALID_VIDEO_EXT,
@@ -65,7 +64,6 @@ from app.cutter import (
     wait_for_audio_transcode,
 )
 from app.directories.routes import router as directories_router
-from app.directories.scanner import _get_all_dirs_cached, _get_music_dirs_cached
 from app.directories.watcher import start_watchers, stop_watchers
 from app.downloader.routes import (
     get_store as get_downloader_store,
@@ -83,13 +81,8 @@ from app.encoder.routes import (
 from app.encoder.routes import (
     router as encoder_router,
 )
-from app.rename_episodes import rename_episodes
-from app.rename_music import (
-    LYRICS_ACTIONS,
-    get_first_tag_value,
-    load_audio_file,
-    rename_music,
-)
+from app.rename.music import get_first_tag_value, load_audio_file
+from app.rename.routes import router as rename_router
 from app.system.routes import router as system_router
 from app.transcribe_lyrics import (
     DEFAULT_DEMUCS_MODEL,
@@ -368,113 +361,7 @@ app.add_middleware(
 
 
 app.include_router(directories_router)
-
-
-@app.post("/rename/episodes")
-async def rename(
-    series: str = Form(..., max_length=200),
-    season: int = Form(..., ge=0, le=100),
-    directory: str = Form(..., max_length=500),
-    dry_run: bool = Form(...),
-    assign_seq: bool = Form(...),
-    threshold: float = Form(..., ge=0.0, le=1.0),
-    lang: str = Form(..., max_length=5),
-    base: str = Form(..., max_length=200),
-):
-    require_feature("episodes")
-    try:
-        base_path = resolve_base(base)
-    except ValueError:
-        raise HTTPException(status_code=400, detail=f"Unknown base: '{base}'")
-    tvshow_base = os.path.join(base_path, TVSHOW_FOLDER_NAME)
-    path = validate_path(tvshow_base, directory)
-    if not os.path.isdir(path):
-        return {
-            "success": False,
-            "error": "Directory not found",
-            "log": [],
-            "directories": _get_all_dirs_cached(),
-        }
-
-    logger.info(
-        "Renaming episodes: series=%s, season=%d, dir=%s, dry_run=%s",
-        series,
-        season,
-        directory,
-        dry_run,
-    )
-
-    logs, error = rename_episodes(
-        series=series,
-        season=season,
-        directory=path,
-        lang=lang,
-        dry_run=dry_run,
-        threshold=threshold,
-        assign_seq=assign_seq,
-    )
-
-    if error:
-        logger.error("Episode rename failed: %s", error)
-
-    return {
-        "success": error is None,
-        "error": error,
-        "log": logs,
-        "directories": _get_all_dirs_cached(),
-    }
-
-
-@app.post("/rename/music")
-async def rename_music_route(
-    directory: str = Form(..., max_length=500),
-    dry_run: bool = Form(...),
-    base: str = Form(..., max_length=200),
-    lyrics_action: str = Form("rename", max_length=10),
-):
-    require_feature("music")
-    if lyrics_action not in LYRICS_ACTIONS:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                f"Invalid lyrics action '{lyrics_action}'. Must be one of: "
-                + ", ".join(sorted(LYRICS_ACTIONS))
-            ),
-        )
-    try:
-        base_path = resolve_base(base)
-    except ValueError:
-        raise HTTPException(status_code=400, detail=f"Unknown base: '{base}'")
-    music_base = os.path.join(base_path, MUSIC_FOLDER_NAME)
-    path = validate_path(music_base, directory)
-    if not os.path.isdir(path):
-        return {
-            "success": False,
-            "error": "Directory not found",
-            "log": [],
-            "directories": _get_music_dirs_cached(),
-        }
-
-    logger.info(
-        "Renaming music: dir=%s, dry_run=%s, lyrics_action=%s",
-        directory,
-        dry_run,
-        lyrics_action,
-    )
-
-    logs, error = rename_music(
-        directory=path, dry_run=dry_run, lyrics_action=lyrics_action
-    )
-
-    if error:
-        logger.error("Music rename failed: %s", error)
-
-    return {
-        "success": error is None,
-        "error": error,
-        "log": logs,
-        "directories": _get_music_dirs_cached(),
-    }
+app.include_router(rename_router)
 
 
 # ── Transcriber Endpoints ─────────────────────────────────────────────────

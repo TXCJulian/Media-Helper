@@ -94,6 +94,8 @@ def client(tmp_media_dir, tmp_path):
         importlib.reload(dir_watcher_mod)
         import app.directories.routes as dir_routes_mod
         importlib.reload(dir_routes_mod)
+        import app.rename.routes as rename_routes_mod
+        importlib.reload(rename_routes_mod)
         # routes.py copies config values into its own namespace at import time,
         # so it must be reloaded after config for those paths to take effect.
         import app.downloader.ydl as ydl_mod
