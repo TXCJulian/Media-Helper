@@ -14,8 +14,6 @@ from urllib.parse import unquote
 from fastapi import FastAPI, Form, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
-from watchdog.events import FileSystemEventHandler
-from watchdog.observers import Observer
 
 from app.auth.middleware import AuthMiddleware
 from app.auth.routes import router as auth_router
@@ -23,7 +21,6 @@ from app.core.config import (
     ALLOWED_ORIGINS,
     AUTH_ENABLED,
     BASE_PATH_LABELS,
-    BASE_PATHS,
     CUTTER_JOBS_DIR,
     CUTTER_MAX_DIRECT_REMUX_BYTES,
     ENCODER_SETTLE_SECONDS,
@@ -67,6 +64,9 @@ from app.cutter import (
     start_background_transcode,
     wait_for_audio_transcode,
 )
+from app.directories.routes import router as directories_router
+from app.directories.scanner import _get_all_dirs_cached, _get_music_dirs_cached
+from app.directories.watcher import start_watchers, stop_watchers
 from app.downloader.routes import (
     get_store as get_downloader_store,
 )
@@ -82,12 +82,6 @@ from app.encoder.routes import (
 )
 from app.encoder.routes import (
     router as encoder_router,
-)
-from app.get_dirs import (
-    _get_all_dirs_cached,
-    _get_cutter_dirs_cached,
-    _get_download_dirs_cached,
-    _get_music_dirs_cached,
 )
 from app.rename_episodes import rename_episodes
 from app.rename_music import (
@@ -114,34 +108,6 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 logger = logging.getLogger(__name__)
-
-
-def _clear_directory_caches() -> None:
-    for cache in (
-        _get_all_dirs_cached,
-        _get_music_dirs_cached,
-        _get_cutter_dirs_cached,
-        _get_download_dirs_cached,
-    ):
-        cache.cache_clear()
-
-
-class DirChangeHandler(FileSystemEventHandler):
-    def on_created(self, event):
-        if event.is_directory:
-            _clear_directory_caches()
-
-    def on_deleted(self, event):
-        if event.is_directory:
-            _clear_directory_caches()
-
-    def on_moved(self, event):
-        if event.is_directory:
-            _clear_directory_caches()
-
-
-# Global observer instances
-_observers: list = []
 
 
 async def _cleanup_cutter_jobs():
@@ -201,20 +167,8 @@ async def _cleanup_encoder_jobs(encoder_queue, encoder_store):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manage application lifespan with startup and shutdown events."""
-    global _observers
-
     # Startup
-    handler = DirChangeHandler()
-    _observers = []
-    for bp in BASE_PATHS:
-        if os.path.isdir(bp):
-            obs = Observer()
-            obs.schedule(handler, bp, recursive=True)
-            obs.start()
-            _observers.append(obs)
-            logger.info("Watching %s for filesystem changes", bp)
-        else:
-            logger.warning("Base path does not exist, skipping watch: %s", bp)
+    start_watchers()
 
     # Start cutter upload cleanup task only if cutter feature is enabled
     cleanup_task = None
@@ -379,16 +333,7 @@ async def lifespan(app: FastAPI):
                     encoder_queue.stop()
                 except Exception:
                     logger.exception("Encoder queue cleanup failed during shutdown")
-        _stop_observers()
-
-
-def _stop_observers():
-    for obs in _observers:
-        obs.stop()
-    for obs in _observers:
-        obs.join()
-    if _observers:
-        logger.info("File watchers stopped.")
+        stop_watchers()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -422,92 +367,7 @@ app.add_middleware(
 )
 
 
-@app.get("/directories/tvshows")
-def list_directories(
-    series: str | None = Query(None, description="Series filter", max_length=200),
-    season: int | None = Query(None, description="Season number", ge=0, le=100),
-):
-    require_feature("episodes")
-    all_dirs = _get_all_dirs_cached()
-
-    # nach Serie filtern
-    filtered = all_dirs
-    if series:
-        series_lc = series.lower()
-        filtered = [d for d in filtered if series_lc in d["path"].lower()]
-
-    # nach Staffel filtern
-    if season is not None:
-        season_str = f"{season:02d}"
-        pattern = f"/season {season_str}"
-        filtered = [d for d in filtered if d["path"].lower().endswith(pattern)]
-
-    return {"directories": filtered}
-
-
-@app.get("/directories/music")
-def list_music_directories(
-    artist: str | None = Query(None, description="Artist filter", max_length=200),
-    album: str | None = Query(None, description="Album filter", max_length=200),
-):
-    if "music" not in config.ENABLED_FEATURES_SET and "lyrics" not in config.ENABLED_FEATURES_SET:
-        raise HTTPException(status_code=404, detail="No music features enabled")
-    all_dirs = _get_music_dirs_cached()
-
-    filtered = all_dirs
-    if artist:
-        artist_lc = artist.lower()
-        filtered = [d for d in filtered if artist_lc in d["path"].lower()]
-
-    if album:
-        album_lc = album.lower()
-        result = []
-        for d in filtered:
-            parts = d["path"].split("/")
-            if len(parts) >= 2:
-                rest_path = "/".join(parts[1:]).lower()
-                if album_lc in rest_path:
-                    result.append(d)
-        filtered = result
-
-    return {"directories": filtered}
-
-
-@app.post("/directories/refresh")
-def refresh_directories():
-    _clear_directory_caches()
-    logger.info("Directory cache refreshed manually.")
-    return {"status": "ok"}
-
-
-@app.get("/directories/media")
-def list_media_directories(
-    search: str | None = Query(None, description="Text filter", max_length=200),
-):
-    require_feature("cutter")
-    all_dirs = _get_cutter_dirs_cached()
-
-    filtered = all_dirs
-    if search:
-        search_lc = search.lower()
-        filtered = [d for d in filtered if search_lc in d["path"].lower()]
-
-    return {"directories": filtered}
-
-
-@app.get("/directories/download")
-def list_download_directories(
-    search: str | None = Query(None, description="Text filter", max_length=200),
-):
-    require_feature("download")
-    all_dirs = _get_download_dirs_cached()
-
-    filtered = all_dirs
-    if search:
-        search_lc = search.lower()
-        filtered = [d for d in all_dirs if search_lc in d["path"].lower()]
-
-    return {"directories": filtered}
+app.include_router(directories_router)
 
 
 @app.post("/rename/episodes")

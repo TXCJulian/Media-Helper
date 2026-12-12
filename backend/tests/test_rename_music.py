@@ -6,7 +6,7 @@ from app.rename_music import (
     fix_mojibake_if_needed,
     sanitize_tag_value,
 )
-from app.get_dirs import has_valid_files
+from app.directories.scanner import has_valid_files
 from app.core.config import VALID_MUSIC_EXT
 
 

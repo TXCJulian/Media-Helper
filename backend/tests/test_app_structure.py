@@ -26,7 +26,9 @@ ALL_FEATURES = "episodes,music,lyrics,cutter,download,encoder"
 RELOAD_CHAIN = [
     "app.core.config",
     "app.auth.session",
-    "app.get_dirs",
+    "app.directories.scanner",
+    "app.directories.watcher",
+    "app.directories.routes",
     "app.downloader.ydl",
     "app.downloader.routes",
     "app.encoder.routes",

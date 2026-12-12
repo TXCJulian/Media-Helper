@@ -29,7 +29,7 @@ class TestConfigEndpoint:
 class TestDirectoryEndpoints:
     @pytest.mark.parametrize("event_method", ["on_created", "on_deleted", "on_moved"])
     def test_directory_events_clear_every_cache(self, event_method, monkeypatch):
-        import app.main as main_mod
+        import app.directories.watcher as dir_watcher
 
         cleared: list[str] = []
 
@@ -43,12 +43,12 @@ class TestDirectoryEndpoints:
         class DirectoryEvent:
             is_directory = True
 
-        monkeypatch.setattr(main_mod, "_get_all_dirs_cached", Cache("tv"))
-        monkeypatch.setattr(main_mod, "_get_music_dirs_cached", Cache("music"))
-        monkeypatch.setattr(main_mod, "_get_cutter_dirs_cached", Cache("cutter"))
-        monkeypatch.setattr(main_mod, "_get_download_dirs_cached", Cache("download"))
+        monkeypatch.setattr(dir_watcher, "_get_all_dirs_cached", Cache("tv"))
+        monkeypatch.setattr(dir_watcher, "_get_music_dirs_cached", Cache("music"))
+        monkeypatch.setattr(dir_watcher, "_get_cutter_dirs_cached", Cache("cutter"))
+        monkeypatch.setattr(dir_watcher, "_get_download_dirs_cached", Cache("download"))
 
-        getattr(main_mod.DirChangeHandler(), event_method)(DirectoryEvent())
+        getattr(dir_watcher.DirChangeHandler(), event_method)(DirectoryEvent())
 
         assert cleared == ["tv", "music", "cutter", "download"]
 
@@ -68,7 +68,7 @@ class TestDirectoryEndpoints:
         assert resp.json()["status"] == "ok"
 
     def test_refresh_directories_clears_every_cache(self, client, monkeypatch):
-        import app.main as main_mod
+        import app.directories.watcher as dir_watcher
 
         cleared: list[str] = []
 
@@ -79,10 +79,10 @@ class TestDirectoryEndpoints:
             def cache_clear(self) -> None:
                 cleared.append(self.name)
 
-        monkeypatch.setattr(main_mod, "_get_all_dirs_cached", Cache("tv"))
-        monkeypatch.setattr(main_mod, "_get_music_dirs_cached", Cache("music"))
-        monkeypatch.setattr(main_mod, "_get_cutter_dirs_cached", Cache("cutter"))
-        monkeypatch.setattr(main_mod, "_get_download_dirs_cached", Cache("download"))
+        monkeypatch.setattr(dir_watcher, "_get_all_dirs_cached", Cache("tv"))
+        monkeypatch.setattr(dir_watcher, "_get_music_dirs_cached", Cache("music"))
+        monkeypatch.setattr(dir_watcher, "_get_cutter_dirs_cached", Cache("cutter"))
+        monkeypatch.setattr(dir_watcher, "_get_download_dirs_cached", Cache("download"))
 
         response = client.post("/directories/refresh")
 
@@ -131,10 +131,11 @@ class TestDirectoryEndpoints:
 
     def test_download_directories_available_for_download_feature(self, client, monkeypatch):
         import app.main as main_mod
+        import app.directories.routes as dir_routes
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"download"})
         monkeypatch.setattr(
-            main_mod,
+            dir_routes,
             "_get_download_dirs_cached",
             lambda: [
                 {"path": "Empty", "base": "media"},
@@ -152,10 +153,11 @@ class TestDirectoryEndpoints:
 
     def test_download_directory_search_filters_paths(self, client, monkeypatch):
         import app.main as main_mod
+        import app.directories.routes as dir_routes
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"download"})
         monkeypatch.setattr(
-            main_mod,
+            dir_routes,
             "_get_download_dirs_cached",
             lambda: [
                 {"path": "Movies", "base": "media"},
@@ -177,10 +179,11 @@ class TestDirectoryEndpoints:
 
     def test_cutter_directory_endpoint_uses_cutter_cache_and_filters(self, client, monkeypatch):
         import app.main as main_mod
+        import app.directories.routes as dir_routes
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"cutter"})
         monkeypatch.setattr(
-            main_mod,
+            dir_routes,
             "_get_cutter_dirs_cached",
             lambda: [
                 {"path": "Movies", "base": "media"},
@@ -402,6 +405,7 @@ class TestDownloaderEndpoints:
             import app.downloader.routes as routes_mod
             importlib.reload(routes_mod)
             import app.main as main_mod
+            import app.directories.watcher as dir_watcher
             importlib.reload(main_mod)
 
             with patch.object(
@@ -416,10 +420,10 @@ class TestDownloaderEndpoints:
                     assert routes_mod._queue is None
 
                 # The watchers were actually started, so this is not vacuous...
-                assert main_mod._observers
+                assert dir_watcher._observers
                 # ...and the shutdown half of lifespan still ran, rather than
                 # being skipped by an exception raised before the try block.
-                assert all(not obs.is_alive() for obs in main_mod._observers)
+                assert all(not obs.is_alive() for obs in dir_watcher._observers)
 
 
 class TestEncoderLifespan:
