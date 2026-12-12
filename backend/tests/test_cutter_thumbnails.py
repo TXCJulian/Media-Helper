@@ -5,6 +5,7 @@ so N decoders were alive at once; on a 4K AV1 file that peaked at ~10 GB and
 got the backend pod OOM-killed.
 """
 
+import shutil
 import subprocess
 import threading
 import time
@@ -105,6 +106,9 @@ def test_grab_uses_low_memory_decoder_flags(monkeypatch):
     input_at = cmd.index("-i")
     before_input = cmd[:input_at]
     assert _arg_after(before_input, "-skip_frame") == "nokey"
+    # Without it, accurate seek drops the keyframe before the position and
+    # nokey decoding then finds nothing in the last GOP -> black tiles.
+    assert "-noaccurate_seek" in before_input
     assert _arg_after(before_input, "-threads") == "1"
     assert _arg_after(before_input, "-ss") == "50.000"
     assert cmd[input_at + 1] == "/media/x.webm"
@@ -113,6 +117,9 @@ def test_grab_uses_low_memory_decoder_flags(monkeypatch):
         "pad=160:90:(ow-iw)/2:(oh-ih)/2,setsar=1"
     )
     assert _arg_after(cmd, "-frames:v") == "1"
+    # rawvideo defaults to CFR, which drops a keyframe whose timestamp lies
+    # before the seek point (exactly what -noaccurate_seek returns).
+    assert _arg_after(cmd, "-fps_mode") == "passthrough"
     assert _arg_after(cmd, "-f") == "rawvideo"
     assert _arg_after(cmd, "-pix_fmt") == "rgb24"
     assert cmd[-1] == "pipe:1"
@@ -168,6 +175,52 @@ def test_strip_never_exceeds_parallel_cap(monkeypatch, probe_4k):
 
     assert len(fake.grab_cmds) == 12
     assert 1 < fake.max_in_flight <= 4
+
+
+def test_parallel_cap_is_shared_across_concurrent_strips(monkeypatch, probe_4k):
+    """Several strip requests at once (fast file switching, several users)
+    must not multiply the number of live decoders."""
+    fake = FakeFfmpeg(delay=0.05)
+    monkeypatch.setattr(cutter.subprocess, "run", fake)
+
+    threads = [
+        threading.Thread(
+            target=cutter.generate_thumbnail_strip, args=(f"/media/{i}.webm", 8)
+        )
+        for i in range(3)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert len(fake.grab_cmds) == 24
+    assert fake.max_in_flight <= 4
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_real_ffmpeg_long_gop_positions_get_previous_keyframe(tmp_path):
+    """20 s clip with keyframes only at 0 s and 10 s: every position must get
+    a frame, namely the keyframe at or before it."""
+    src = tmp_path / "gop.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-nostdin", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=20",
+            "-c:v", "libx264", "-g", "250", "-keyint_min", "250",
+            "-sc_threshold", "0", "-pix_fmt", "yuv420p", str(src),
+        ],
+        check=True,
+    )
+
+    at = {pos: cutter._grab_thumbnail_frame(str(src), pos, 90) for pos in (0, 3, 10, 15, 19)}
+
+    assert all(frame is not None for frame in at.values()), {
+        pos: frame is None for pos, frame in at.items()
+    }
+    assert at[3] == at[0]
+    assert at[15] == at[10] and at[19] == at[10]
+    assert at[10] != at[0]
 
 
 def test_failed_position_becomes_black_tile(monkeypatch, probe_4k):
