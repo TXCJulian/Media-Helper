@@ -350,6 +350,7 @@ The frontend's Nginx config proxies API calls to the backend. The target host/po
 | -------- | ----------- | ------- |
 | `BACKEND_HOST` | Hostname of the backend service | `helper-backend` |
 | `BACKEND_PORT` | Port of the backend service | `3332` |
+| `ENCODER_SOURCE_COLORS` | `true` tints each Auto Encoder job card by its source disc, judged from the probed resolution: UHD Blu-ray (above 1440p) black, Blu-ray (above 576p) blue, DVD silver. Unprobed files stay untinted | `false` |
 
 ### Authentication
 

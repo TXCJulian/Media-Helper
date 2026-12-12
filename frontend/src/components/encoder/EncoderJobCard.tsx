@@ -3,6 +3,8 @@ import IconButton from '@/components/ui/IconButton'
 import StatusPill from '@/components/ui/StatusPill'
 import { InfoIcon, PlayIcon, TrashIcon } from '@/components/ui/icons'
 import { formatBytes, formatDuration, formatFactValue } from '@/components/encoder/mediaFacts'
+import { SOURCE_MEDIUM_STYLE, sourceMedium } from '@/components/encoder/sourceMedium'
+import { runtimeConfig } from '@/lib/runtimeConfig'
 import type { EncoderJob, EncoderJobStage } from '@/types'
 
 const PIPELINE: { stage: EncoderJobStage; label: string }[] = [
@@ -96,14 +98,24 @@ export default function EncoderJobCard({
       ? `Encoded in ${formatDuration(job.encode_seconds)}`
       : null
   const outcome = [reduction, encodeTime].filter(Boolean).join(' · ')
+  const medium = runtimeConfig().encoderSourceColors ? sourceMedium(job.facts) : null
+  const mediumStyle = medium ? SOURCE_MEDIUM_STYLE[medium] : null
 
   return (
-    <article className="glass-light rounded-[14px] p-4">
+    <article
+      className={`glass-light rounded-[14px] p-4 ${mediumStyle?.className ?? ''}`}
+      data-source-medium={medium ?? undefined}
+    >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-[0.88rem] font-medium text-[var(--text-primary)]">
-            {basename(job.source_path)}
-          </h3>
+          <div className="flex min-w-0 items-center gap-2">
+            <h3 className="truncate text-[0.88rem] font-medium text-[var(--text-primary)]">
+              {basename(job.source_path)}
+            </h3>
+            {mediumStyle && (
+              <StatusPill className={mediumStyle.pillClassName}>{mediumStyle.label}</StatusPill>
+            )}
+          </div>
           <p className="mt-1 truncate font-mono text-[0.68rem] text-[var(--text-tertiary)]">
             {job.source_path}
           </p>

@@ -272,6 +272,22 @@
       0 4px 18px rgba(0, 0, 0, 0.18);
   }
 
+  /* Encoder cards tinted by source disc (ENCODER_SOURCE_COLORS): Blu-ray case
+     blue, UHD Blu-ray case black, DVD silver. Kept faint so the dimmed
+     pipeline labels stay as readable as on an untinted card. */
+  .glass-light.source-bluray {
+    background: rgba(59, 130, 246, 0.06);
+    border-color: rgba(96, 165, 250, 0.3);
+  }
+  .glass-light.source-uhd {
+    background: rgba(0, 0, 0, 0.4);
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+  .glass-light.source-dvd {
+    background: rgba(226, 232, 240, 0.06);
+    border-color: rgba(226, 232, 240, 0.28);
+  }
+
   .card-download {
     border-color: var(--glass-border);
     box-shadow:
