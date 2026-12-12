@@ -5,26 +5,26 @@ import bcrypt
 from fastapi import Request, Response
 from itsdangerous import BadSignature, SignatureExpired, TimestampSigner
 
-from app.core.config import _PASSWORD_HASH, AUTH_ENABLED, AUTH_USERNAME, SECRET_KEY
+from app.core import config
 
 logger = logging.getLogger(__name__)
 
 SESSION_COOKIE = "session"
 SESSION_MAX_AGE = 30 * 24 * 3600  # 30 days in seconds
 
-_signer = TimestampSigner(SECRET_KEY)
+_signer = TimestampSigner(config.SECRET_KEY)
 
 
 def verify_login(username: str, password: str) -> bool:
-    if not AUTH_ENABLED or _PASSWORD_HASH is None:
+    if not config.AUTH_ENABLED or config._PASSWORD_HASH is None:
         return False
-    username_ok = hmac.compare_digest(username, AUTH_USERNAME)
-    password_ok = bcrypt.checkpw(password.encode("utf-8"), _PASSWORD_HASH)
+    username_ok = hmac.compare_digest(username, config.AUTH_USERNAME)
+    password_ok = bcrypt.checkpw(password.encode("utf-8"), config._PASSWORD_HASH)
     return username_ok and password_ok
 
 
 def create_session_cookie(response: Response, *, secure: bool = False) -> None:
-    signed = _signer.sign(AUTH_USERNAME).decode("utf-8")
+    signed = _signer.sign(config.AUTH_USERNAME).decode("utf-8")
     response.set_cookie(
         SESSION_COOKIE,
         signed,
@@ -45,6 +45,6 @@ def check_session(request: Request) -> bool:
         return False
     try:
         username = _signer.unsign(cookie, max_age=SESSION_MAX_AGE).decode("utf-8")
-        return hmac.compare_digest(username, AUTH_USERNAME)
+        return hmac.compare_digest(username, config.AUTH_USERNAME)
     except (BadSignature, SignatureExpired):
         return False

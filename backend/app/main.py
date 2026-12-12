@@ -13,18 +13,12 @@ from urllib.parse import unquote
 
 from fastapi import FastAPI, Form, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel
-from starlette.types import ASGIApp, Receive, Scope, Send
+from fastapi.responses import Response, StreamingResponse
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from app.auth import (
-    check_session,
-    clear_session_cookie,
-    create_session_cookie,
-    verify_login,
-)
+from app.auth.middleware import AuthMiddleware
+from app.auth.routes import router as auth_router
 from app.core.config import (
     ALLOWED_ORIGINS,
     AUTH_ENABLED,
@@ -32,7 +26,6 @@ from app.core.config import (
     BASE_PATHS,
     CUTTER_JOBS_DIR,
     CUTTER_MAX_DIRECT_REMUX_BYTES,
-    ENABLED_FEATURES,
     ENCODER_SETTLE_SECONDS,
     ENCODER_WATCH_PATHS,
     MUSIC_FOLDER_NAME,
@@ -103,6 +96,7 @@ from app.rename_music import (
     load_audio_file,
     rename_music,
 )
+from app.system.routes import router as system_router
 from app.transcribe_lyrics import (
     DEFAULT_DEMUCS_MODEL,
     DEFAULT_WHISPER_MODEL,
@@ -408,35 +402,8 @@ if "encoder" in config.ENABLED_FEATURES_SET:
     app.include_router(encoder_router)
     register_encoder_error_handlers(app)
 
-_AUTH_EXEMPT_EXACT = {"/health", "/openapi.json"}
-_AUTH_EXEMPT_PREFIXES = ("/auth/", "/docs", "/redoc")
-
-
-class AuthMiddleware:
-    """Pure ASGI middleware - avoids BaseHTTPMiddleware's streaming/SSE buffering issues."""
-
-    def __init__(self, app: ASGIApp) -> None:
-        self.app = app
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or not AUTH_ENABLED:
-            await self.app(scope, receive, send)
-            return
-        path: str = scope.get("path", "")
-        if path in _AUTH_EXEMPT_EXACT or any(
-            path.startswith(p) for p in _AUTH_EXEMPT_PREFIXES
-        ):
-            await self.app(scope, receive, send)
-            return
-        request = Request(scope)
-        if not check_session(request):
-            response = JSONResponse(
-                {"detail": "Authentication required"}, status_code=401
-            )
-            await response(scope, receive, send)
-            return
-        await self.app(scope, receive, send)
-
+app.include_router(system_router)
+app.include_router(auth_router)
 
 # Auth added FIRST (inner), CORS added SECOND (outer) - LIFO means CORS runs first
 app.add_middleware(AuthMiddleware)
@@ -453,60 +420,6 @@ app.add_middleware(
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type", "X-File-Name"],
 )
-
-
-@app.get("/health")
-def health():
-    return {
-        "status": "ok",
-        "transcriber": bool(TRANSCRIBER_URL),
-        "features": ENABLED_FEATURES,
-        "base_paths": list(BASE_PATH_LABELS.keys()),
-    }
-
-
-@app.get("/config")
-def get_config():
-    return {
-        "features": ENABLED_FEATURES,
-        "base_paths": list(BASE_PATH_LABELS.keys()),
-    }
-
-
-class LoginRequest(BaseModel):
-    username: str
-    password: str
-
-
-@app.post("/auth/login")
-async def auth_login(body: LoginRequest, request: Request):
-    if not AUTH_ENABLED:
-        raise HTTPException(status_code=404, detail="Authentication is not enabled")
-    if not verify_login(body.username, body.password):
-        await asyncio.sleep(1)  # rate-limit brute-force attempts
-        raise HTTPException(status_code=401, detail="Invalid credentials")
-    response = JSONResponse({"ok": True})
-    x_forwarded_proto = request.headers.get("x-forwarded-proto")
-    if x_forwarded_proto:
-        x_forwarded_proto = x_forwarded_proto.split(",")[0].strip().lower()
-    is_https = request.url.scheme == "https" or x_forwarded_proto == "https"
-    create_session_cookie(response, secure=is_https)
-    return response
-
-
-@app.post("/auth/logout")
-def auth_logout():
-    response = JSONResponse({"ok": True})
-    clear_session_cookie(response)
-    return response
-
-
-@app.get("/auth/status")
-def auth_status(request: Request):
-    return {
-        "auth_enabled": AUTH_ENABLED,
-        "authenticated": not AUTH_ENABLED or check_session(request),
-    }
 
 
 @app.get("/directories/tvshows")
