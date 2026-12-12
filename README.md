@@ -588,29 +588,67 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 Media-Helper/
 ├── backend/
 │   ├── app/
-│   │   ├── main.py                     # FastAPI app + all routes
-│   │   ├── config.py                   # Configuration + env vars
-│   │   ├── rename_episodes.py          # TMDB episode matching + rename
-│   │   ├── rename_music.py             # Metadata-based music rename
-│   │   ├── transcribe_lyrics.py        # Lyrics transcription (SSE proxy)
-│   │   ├── cutter.py                   # Media cutting (ffmpeg, jobs, preview)
-│   │   ├── hwaccel.py                  # GPU encoder detection + ffmpeg arg mapping
-│   │   ├── get_dirs.py                 # Directory listing (cached)
-│   │   ├── fs_utils.py                 # Filesystem utilities (fsync)
+│   │   ├── main.py                     # App wiring: logging, middleware, routers
+│   │   ├── core/                       # Shared infrastructure
+│   │   │   ├── config.py               # Configuration + env vars
+│   │   │   ├── lifespan.py             # Startup/shutdown of watchers and background workers
+│   │   │   ├── paths.py                # Path validation + feature gating
+│   │   │   ├── sse.py                  # SSE response headers
+│   │   │   ├── hwaccel.py              # GPU encoder detection + ffmpeg arg mapping
+│   │   │   └── fs_utils.py             # Filesystem utilities (fsync)
+│   │   ├── auth/                       # Login, sessions, auth middleware
+│   │   │   ├── session.py
+│   │   │   ├── middleware.py
+│   │   │   └── routes.py
+│   │   ├── system/                     # /health, /config
+│   │   │   └── routes.py
+│   │   ├── directories/                # Directory listing (cached) + filesystem watchers
+│   │   │   ├── routes.py
+│   │   │   ├── scanner.py
+│   │   │   └── watcher.py
+│   │   ├── rename/                     # Episode and music renaming
+│   │   │   ├── routes.py
+│   │   │   ├── episodes.py             # TMDB episode matching + rename
+│   │   │   └── music.py                # Metadata-based music rename
+│   │   ├── lyrics/                     # Lyrics transcription (SSE proxy)
+│   │   │   ├── routes.py
+│   │   │   └── transcriber.py
+│   │   ├── cutter/                     # Media cutting (ffmpeg, jobs, preview)
+│   │   │   ├── routes.py               # FastAPI routes
+│   │   │   ├── tasks.py                # Startup + job cleanup loop
+│   │   │   ├── jobs.py                 # Job metadata + cleanup
+│   │   │   ├── cut.py                  # Cut execution
+│   │   │   ├── probe.py                # ffprobe helpers
+│   │   │   ├── processes.py            # Child process tracking
+│   │   │   ├── preview.py              # Video preview
+│   │   │   ├── audio_preview.py        # Audio preview
+│   │   │   ├── audio_transcode.py      # Audio-only transcode
+│   │   │   ├── thumbnails.py           # Thumbnail strip
+│   │   │   └── waveform.py             # Waveform data
 │   │   ├── downloader/                 # Queue-backed yt-dlp downloads
 │   │   │   ├── routes.py               # FastAPI routes
+│   │   │   ├── tasks.py                # Expired-job cleanup loop
 │   │   │   ├── store.py                # SQLite-backed job store
 │   │   │   ├── queue.py                # Worker pool + startup recovery
 │   │   │   ├── runner.py               # Per-job download/transcode orchestration
 │   │   │   ├── ydl.py                  # yt-dlp option building
+│   │   │   ├── loudnorm.py             # Loudness normalisation
 │   │   │   ├── transcode.py            # Cancellable ffmpeg re-encode stage
 │   │   │   └── events.py               # SSE event broadcaster
 │   │   └── encoder/                    # Watcher + remote HandBrake orchestration
 │   │       ├── routes.py               # Runtime config, presets, rules, and jobs API
+│   │       ├── tasks.py                # Retention + job history cleanup loop
 │   │       ├── runtime.py              # Persisted Watchdog lifecycle
 │   │       ├── store.py                # SQLite settings, presets, and job store
 │   │       ├── queue.py                # Encode queue + startup recovery
-│   │       └── events.py               # SSE job event broadcaster
+│   │       ├── events.py               # SSE job event broadcaster
+│   │       ├── client.py               # Remote encoder service client
+│   │       ├── presets.py
+│   │       ├── probe.py
+│   │       ├── reprocess.py
+│   │       ├── rules.py
+│   │       ├── swap.py                 # Output swap + orphan sweep
+│   │       └── watcher.py
 │   ├── tests/                          # pytest test suite (incl. hwaccel + audio-only transcode)
 │   ├── Dockerfile
 │   ├── pyproject.toml                  # Dependency ranges (uv project)

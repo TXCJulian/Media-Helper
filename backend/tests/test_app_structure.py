@@ -9,6 +9,7 @@ the API is changed on purpose.
 import contextlib
 import importlib
 import json
+import logging
 import os
 import sys
 import tempfile
@@ -117,6 +118,48 @@ def test_app_imports_with_single_feature(feature, tmp_path):
             response = c.get("/config")
             assert response.status_code == 200
             assert response.json()["features"] == [feature]
+
+
+def test_main_is_wiring_only():
+    text = (APP_DIR / "main.py").read_text(encoding="utf-8")
+    assert len(text.splitlines()) <= 80
+    for forbidden in (
+        "@app.get",
+        "@app.post",
+        "@app.put",
+        "@app.delete",
+        "async def ",
+        "class ",
+    ):
+        assert forbidden not in text, forbidden
+
+
+@pytest.fixture
+def startup_records(monkeypatch, caplog, tmp_path):
+    """Log records emitted while the app starts with the default features.
+
+    ffmpeg is reported missing so the cutter and downloader startup steps each
+    log a deterministic ERROR line.
+    """
+    import shutil
+
+    monkeypatch.setattr(shutil, "which", lambda *a, **k: None)
+    caplog.set_level(logging.INFO)
+    return caplog
+
+
+def test_lifespan_startup_order(startup_records, client):
+    messages = [r.getMessage() for r in startup_records.get_records("setup")]
+
+    def index(fragment):
+        hits = [i for i, m in enumerate(messages) if fragment in m]
+        assert hits, f"{fragment!r} not logged: {messages}"
+        return hits[0]
+
+    watcher = index("Watching ")
+    cutter = index("Cutter feature requires ffmpeg and ffprobe on PATH")
+    downloader = index("Downloader requires ffmpeg and ffprobe on PATH")
+    assert watcher < cutter < downloader
 
 
 if __name__ == "__main__":
