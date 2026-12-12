@@ -2687,6 +2687,9 @@ _THUMB_WIDTH = 160
 _THUMB_FALLBACK_HEIGHT = 90
 _THUMB_MAX_PARALLEL = 4
 _THUMB_GRAB_TIMEOUT = 30
+# Process-wide: concurrent strip requests share these slots, so the number of
+# live decoders stays bounded however many users or files are open.
+_thumb_grab_slots = threading.BoundedSemaphore(_THUMB_MAX_PARALLEL)
 
 
 def _thumb_tile_height(width: int | None, height: int | None) -> int:
@@ -2698,9 +2701,11 @@ def _thumb_tile_height(width: int | None, height: int | None) -> int:
 
 
 def _grab_thumbnail_frame(filepath: str, position: float, tile_h: int) -> bytes | None:
-    """Decode one keyframe at ``position`` as a 160 x ``tile_h`` rgb24 tile.
+    """Decode the keyframe at or before ``position`` as a 160 x ``tile_h`` tile.
 
-    Returns None when ffmpeg fails, times out, or yields no full frame (e.g. a
+    ``-noaccurate_seek`` keeps the keyframe the seek lands on; with accurate
+    seeking ffmpeg would drop it and, decoding keyframes only, find nothing
+    in the last GOP. Returns None when ffmpeg fails, times out, or yields no full frame (e.g. a
     seek past the last keyframe), so the caller can substitute a black tile.
     """
     vf = (
@@ -2712,6 +2717,7 @@ def _grab_thumbnail_frame(filepath: str, position: float, tile_h: int) -> bytes 
         "-nostdin",
         "-loglevel",
         "error",
+        "-noaccurate_seek",
         "-skip_frame",
         "nokey",
         "-threads",
@@ -2726,6 +2732,10 @@ def _grab_thumbnail_frame(filepath: str, position: float, tile_h: int) -> bytes 
         "1",
         "-vf",
         vf,
+        # rawvideo defaults to CFR, which would drop a keyframe whose
+        # timestamp lies before the seek point.
+        "-fps_mode",
+        "passthrough",
         "-f",
         "rawvideo",
         "-pix_fmt",
@@ -2733,9 +2743,10 @@ def _grab_thumbnail_frame(filepath: str, position: float, tile_h: int) -> bytes 
         "pipe:1",
     ]
     try:
-        result = subprocess.run(
-            cmd, capture_output=True, timeout=_THUMB_GRAB_TIMEOUT, check=False
-        )
+        with _thumb_grab_slots:
+            result = subprocess.run(
+                cmd, capture_output=True, timeout=_THUMB_GRAB_TIMEOUT, check=False
+            )
     except subprocess.TimeoutExpired:
         logger.warning("Thumbnail grab timed out at %.3fs for %s", position, filepath)
         return None
@@ -2750,7 +2761,7 @@ def generate_thumbnail_strip(filepath: str, count: int = 30) -> bytes:
 
     Each position is grabbed by its own short-lived, single-threaded ffmpeg
     that decodes keyframes only, with at most ``_THUMB_MAX_PARALLEL`` running
-    at once; the tiles are then stitched into one JPEG. Opening the file N
+    at once across the whole process; the tiles are then stitched into one JPEG. Opening the file N
     times inside one ffmpeg (one decoder per input) peaked at ~10 GB on a 4K
     AV1 source and got the backend OOM-killed.
     """
