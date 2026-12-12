@@ -961,7 +961,7 @@ class TestCutterStatusEndpoint:
     @pytest.fixture(autouse=True)
     def _clear_ffmpeg_cache(self):
         """The probe is cached for the process, so no fake may outlive a test."""
-        import app.cutter as cutter_mod
+        import app.cutter.probe as cutter_mod
 
         cutter_mod.get_ffmpeg_info.cache_clear()
         yield
@@ -973,12 +973,12 @@ class TestCutterStatusEndpoint:
     ):
         """Point the ffmpeg probe at a fake binary and banner.
 
-        Patched on app.cutter's own namespace rather than the shutil/subprocess
+        Patched on app.cutter.probe's own namespace rather than the shutil/subprocess
         modules so nothing else running in-process sees the fakes.
         """
         import subprocess as subprocess_mod
         import types
-        import app.cutter as cutter_mod
+        import app.cutter.probe as cutter_mod
 
         class FakeCompleted:
             stdout = banner
@@ -1437,14 +1437,14 @@ class TestCutterJobListEnrichment:
     def test_listed_job_carries_the_same_source_file_id_as_the_single_job(
         self, client, tmp_path, monkeypatch, base_label
     ):
-        import app.cutter as cutter_mod
+        import app.core.config as config_mod
         import app.main as main_mod
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"cutter"})
         jobs_dir = tmp_path / "cutter-jobs"
         job_id = "11111111-1111-1111-1111-111111111111"
         self._write_job(jobs_dir, job_id, base_label)
-        monkeypatch.setattr(cutter_mod, "CUTTER_JOBS_DIR", str(jobs_dir))
+        monkeypatch.setattr(config_mod, "CUTTER_JOBS_DIR", str(jobs_dir))
 
         single = main_mod.cutter_get_job(job_id)
         listed = main_mod.cutter_list_jobs()["jobs"]

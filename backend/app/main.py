@@ -31,34 +31,35 @@ from app.core.config import (
 )
 from app.core import config
 from app.core.paths import require_feature, validate_path
-from app.cutter import (
+from app.cutter.audio_preview import (
+    get_audio_track_preview,
+    get_audio_transcode_status,
+    get_track_preview,
+    get_track_remux,
+    start_background_audio_transcode,
+    wait_for_audio_transcode,
+)
+from app.cutter.cut import cut_file
+from app.cutter.jobs import (
     cleanup_old_jobs,
     create_job,
-    cut_file,
     decode_file_id,
     delete_job,
     encode_file_id,
-    generate_thumbnail_strip,
-    generate_thumbnail_strip_cached,
-    generate_waveform,
-    get_audio_track_preview,
-    get_audio_transcode_status,
-    get_ffmpeg_info,
     get_job_dir,
     get_job_meta_lock,
-    get_preview_path_if_ready,
-    get_preview_status,
-    get_track_preview,
-    get_track_remux,
     list_jobs,
     load_job_metadata,
-    needs_transcoding,
-    probe_file,
     save_job_metadata,
-    start_background_audio_transcode,
-    start_background_transcode,
-    wait_for_audio_transcode,
 )
+from app.cutter.preview import (
+    get_preview_path_if_ready,
+    get_preview_status,
+    start_background_transcode,
+)
+from app.cutter.probe import get_ffmpeg_info, needs_transcoding, probe_file
+from app.cutter.thumbnails import generate_thumbnail_strip, generate_thumbnail_strip_cached
+from app.cutter.waveform import generate_waveform
 from app.directories.routes import router as directories_router
 from app.directories.watcher import start_watchers, stop_watchers
 from app.downloader.routes import (
@@ -159,7 +160,7 @@ async def lifespan(app: FastAPI):
                 CUTTER_JOBS_DIR,
                 e,
             )
-        from app.cutter import migrate_jobs
+        from app.cutter.jobs import migrate_jobs
 
         migrate_jobs()
         if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:

@@ -5,23 +5,25 @@ from unittest.mock import patch, MagicMock
 
 class TestAudioTranscodeStatusKey:
 
-    @patch("app.cutter.os.path.getmtime", return_value=1000.0)
+    @patch("app.cutter.audio_preview.os.path.getmtime", return_value=1000.0)
     def test_key_includes_stream_index(self, mock_mtime):
-        from app.cutter import _audio_transcode_status_key, _preview_cache_key
+        from app.cutter.audio_preview import _audio_transcode_status_key
+        from app.cutter.preview import _preview_cache_key
         key = _audio_transcode_status_key("/media/test.mkv", "job123", 2)
         hash_part = _preview_cache_key("/media/test.mkv")
         assert key == f"job123:{hash_part}:srcaudio2"
 
-    @patch("app.cutter.os.path.getmtime", return_value=1000.0)
+    @patch("app.cutter.audio_preview.os.path.getmtime", return_value=1000.0)
     def test_different_streams_produce_different_keys(self, mock_mtime):
-        from app.cutter import _audio_transcode_status_key
+        from app.cutter.audio_preview import _audio_transcode_status_key
         k1 = _audio_transcode_status_key("/media/test.mkv", "job1", 1)
         k2 = _audio_transcode_status_key("/media/test.mkv", "job1", 3)
         assert k1 != k2
 
-    @patch("app.cutter.os.path.getmtime", return_value=1000.0)
+    @patch("app.cutter.audio_preview.os.path.getmtime", return_value=1000.0)
     def test_key_differs_from_preview_status_key(self, mock_mtime):
-        from app.cutter import _audio_transcode_status_key, _preview_status_key
+        from app.cutter.audio_preview import _audio_transcode_status_key
+        from app.cutter.preview import _preview_status_key
         audio_key = _audio_transcode_status_key("/media/test.mkv", "job1", 1)
         preview_key = _preview_status_key("/media/test.mkv", "job1")
         assert audio_key != preview_key
@@ -29,17 +31,17 @@ class TestAudioTranscodeStatusKey:
 
 class TestTranscodeAudioTrackFromSource:
 
-    @patch("app.cutter.probe_file")
-    @patch("app.cutter.subprocess.Popen")
-    @patch("app.cutter.os.path.isfile", return_value=False)
-    @patch("app.cutter.os.path.getmtime", return_value=1000.0)
-    @patch("app.cutter.os.makedirs")
-    @patch("app.cutter.os.replace")
-    @patch("app.cutter._begin_job_operation")
-    @patch("app.cutter._end_job_operation")
-    @patch("app.cutter._register_job_process")
-    @patch("app.cutter._unregister_job_process")
-    @patch("app.cutter.get_or_create_audio_master")
+    @patch("app.cutter.audio_preview.probe_file")
+    @patch("app.cutter.audio_preview.subprocess.Popen")
+    @patch("app.cutter.audio_preview.os.path.isfile", return_value=False)
+    @patch("app.cutter.audio_preview.os.path.getmtime", return_value=1000.0)
+    @patch("app.cutter.audio_preview.os.makedirs")
+    @patch("app.cutter.audio_preview.os.replace")
+    @patch("app.cutter.audio_preview._begin_job_operation")
+    @patch("app.cutter.audio_preview._end_job_operation")
+    @patch("app.cutter.audio_preview._register_job_process")
+    @patch("app.cutter.audio_preview._unregister_job_process")
+    @patch("app.cutter.audio_preview.get_or_create_audio_master")
     def test_produces_cached_audio_file(
         self, mock_audio_master, mock_unreg, mock_reg, mock_end, mock_begin,
         mock_replace, mock_makedirs, mock_getmtime, mock_isfile, mock_popen, mock_probe,
@@ -65,7 +67,7 @@ class TestTranscodeAudioTrackFromSource:
         mock_proc.wait.return_value = 0
         mock_popen.return_value = mock_proc
 
-        from app.cutter import transcode_audio_track_from_source
+        from app.cutter.audio_preview import transcode_audio_track_from_source
         result = transcode_audio_track_from_source("/media/test.mkv", 1, "job123")
 
         assert "srcaudio1" in result
@@ -83,12 +85,12 @@ class TestTranscodeAudioTrackFromSource:
         assert "-ac" in call_args
         assert "2" in call_args
 
-    @patch("app.cutter.probe_file")
-    @patch("app.cutter.os.makedirs")
-    @patch("app.cutter.os.path.isfile", return_value=True)
-    @patch("app.cutter.os.path.getmtime", return_value=1000.0)
-    @patch("app.cutter._begin_job_operation")
-    @patch("app.cutter._end_job_operation")
+    @patch("app.cutter.audio_preview.probe_file")
+    @patch("app.cutter.audio_preview.os.makedirs")
+    @patch("app.cutter.audio_preview.os.path.isfile", return_value=True)
+    @patch("app.cutter.audio_preview.os.path.getmtime", return_value=1000.0)
+    @patch("app.cutter.audio_preview._begin_job_operation")
+    @patch("app.cutter.audio_preview._end_job_operation")
     def test_returns_cached_file_if_exists(
         self, mock_end, mock_begin, mock_getmtime, mock_isfile, mock_makedirs, mock_probe,
     ):
@@ -96,25 +98,25 @@ class TestTranscodeAudioTrackFromSource:
             "duration": 60.0,
             "audio_streams": [{"index": 1, "codec": "truehd", "channels": 2}],
         }
-        from app.cutter import transcode_audio_track_from_source
+        from app.cutter.audio_preview import transcode_audio_track_from_source
         result = transcode_audio_track_from_source("/media/test.mkv", 1, "job123")
         assert "srcaudio1" in result
 
 
 class TestStartBackgroundAudioTranscode:
 
-    @patch("app.cutter.os.path.getmtime", return_value=1000.0)
-    @patch("app.cutter.os.path.isfile", return_value=True)
+    @patch("app.cutter.audio_preview.os.path.getmtime", return_value=1000.0)
+    @patch("app.cutter.audio_preview.os.path.isfile", return_value=True)
     def test_skips_if_file_already_exists(self, mock_isfile, mock_getmtime):
-        from app.cutter import start_background_audio_transcode
+        from app.cutter.audio_preview import start_background_audio_transcode
         # Should not raise or start a thread
         start_background_audio_transcode("/media/test.mkv", 1, "job123")
 
-    @patch("app.cutter.os.path.getmtime", return_value=1000.0)
-    @patch("app.cutter.os.path.isfile", return_value=False)
+    @patch("app.cutter.audio_preview.os.path.getmtime", return_value=1000.0)
+    @patch("app.cutter.audio_preview.os.path.isfile", return_value=False)
     def test_starts_background_thread(self, mock_isfile, mock_getmtime):
         import threading
-        from app.cutter import start_background_audio_transcode
+        from app.cutter.audio_preview import start_background_audio_transcode
 
         started = threading.Event()
         original_called = threading.Event()
@@ -123,7 +125,7 @@ class TestStartBackgroundAudioTranscode:
             started.set()
             original_called.wait(timeout=2)
 
-        with patch("app.cutter.transcode_audio_track_from_source", side_effect=mock_transcode):
+        with patch("app.cutter.audio_preview.transcode_audio_track_from_source", side_effect=mock_transcode):
             start_background_audio_transcode("/media/test.mkv", 1, "job_bg")
             assert started.wait(timeout=2), "Background thread did not start"
             # Second call should be a no-op (already in progress)
@@ -133,18 +135,18 @@ class TestStartBackgroundAudioTranscode:
 
 class TestGetAudioTranscodeStatus:
 
-    @patch("app.cutter.os.path.getmtime", return_value=1000.0)
-    @patch("app.cutter.os.path.isfile", return_value=False)
+    @patch("app.cutter.audio_preview.os.path.getmtime", return_value=1000.0)
+    @patch("app.cutter.audio_preview.os.path.isfile", return_value=False)
     def test_returns_idle_when_no_status(self, mock_isfile, mock_getmtime):
-        from app.cutter import get_audio_transcode_status
+        from app.cutter.audio_preview import get_audio_transcode_status
         status = get_audio_transcode_status("/media/nonexistent.mkv", "jobX", 1)
         assert status["state"] == "idle"
         assert status["ready"] is False
 
-    @patch("app.cutter.os.path.getmtime", return_value=1000.0)
-    @patch("app.cutter.os.path.isfile", return_value=True)
+    @patch("app.cutter.audio_preview.os.path.getmtime", return_value=1000.0)
+    @patch("app.cutter.audio_preview.os.path.isfile", return_value=True)
     def test_returns_done_when_file_exists(self, mock_isfile, mock_getmtime):
-        from app.cutter import get_audio_transcode_status
+        from app.cutter.audio_preview import get_audio_transcode_status
         status = get_audio_transcode_status("/media/test.mkv", "job123", 1)
         assert status["state"] == "done"
         assert status["ready"] is True

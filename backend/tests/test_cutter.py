@@ -5,21 +5,22 @@ from datetime import datetime, timezone
 
 import pytest
 
-from app import cutter
+from app.core import config
+from app.cutter import audio_preview, cut, jobs, preview, probe, processes
 from app.core import hwaccel
 
 
 def test_audio_relative_index_raises_for_unknown_stream():
     audio_streams = [{"index": 1}, {"index": 3}]
     with pytest.raises(RuntimeError, match="Audio stream index 2 not found"):
-        cutter._audio_relative_index(audio_streams, 2)
+        cut._audio_relative_index(audio_streams, 2)
 
 
 def test_audio_relative_index_returns_correct_relative_index():
     audio_streams = [{"index": 1}, {"index": 3}, {"index": 5}]
-    assert cutter._audio_relative_index(audio_streams, 1) == 0
-    assert cutter._audio_relative_index(audio_streams, 3) == 1
-    assert cutter._audio_relative_index(audio_streams, 5) == 2
+    assert cut._audio_relative_index(audio_streams, 1) == 0
+    assert cut._audio_relative_index(audio_streams, 3) == 1
+    assert cut._audio_relative_index(audio_streams, 5) == 2
 
 
 def test_probe_file_includes_audio_bitrate(monkeypatch):
@@ -60,12 +61,12 @@ def test_probe_file_includes_audio_bitrate(monkeypatch):
         }
     )
     monkeypatch.setattr(
-        cutter.subprocess,
+        probe.subprocess,
         "run",
         lambda *a, **kw: types.SimpleNamespace(returncode=0, stdout=fake_output, stderr=""),
     )
 
-    info = cutter.probe_file("/fake/file.mkv")
+    info = probe.probe_file("/fake/file.mkv")
     assert info["audio_streams"][0]["bit_rate"] == 192000
     assert info["audio_streams"][1]["bit_rate"] == 384000
     # Video stream has no bit_rate; estimated from container total minus audio
@@ -78,15 +79,15 @@ def test_get_track_preview_uses_mp4_output_and_absolute_track_cache_key(tmp_path
     job_dir = tmp_path / job_id
     job_dir.mkdir(parents=True)
 
-    monkeypatch.setattr(cutter, "CUTTER_JOBS_DIR", str(tmp_path))
-    monkeypatch.setattr(cutter, "_preview_cache_key", lambda _path: "abc123")
-    monkeypatch.setattr(cutter, "_audio_relative_index", lambda _streams, _idx: 1)
-    monkeypatch.setattr(cutter, "probe_file", lambda _path: {"audio_streams": [{"index": 7}]})
+    monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(tmp_path))
+    monkeypatch.setattr(audio_preview, "_preview_cache_key", lambda _path: "abc123")
+    monkeypatch.setattr(audio_preview, "_audio_relative_index", lambda _streams, _idx: 1)
+    monkeypatch.setattr(audio_preview, "probe_file", lambda _path: {"audio_streams": [{"index": 7}]})
 
     def fake_isfile(_path):
         return False
 
-    monkeypatch.setattr(cutter.os.path, "isfile", fake_isfile)
+    monkeypatch.setattr(audio_preview.os.path, "isfile", fake_isfile)
 
     captured = {}
 
@@ -119,7 +120,7 @@ def test_get_track_preview_uses_mp4_output_and_absolute_track_cache_key(tmp_path
         def communicate(self, timeout=None):
             return (b"", b"")
 
-    monkeypatch.setattr(cutter.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(audio_preview.subprocess, "Popen", FakePopen)
 
     replaced = {}
 
@@ -127,9 +128,9 @@ def test_get_track_preview_uses_mp4_output_and_absolute_track_cache_key(tmp_path
         replaced["src"] = src
         replaced["dst"] = dst
 
-    monkeypatch.setattr(cutter.os, "replace", fake_replace)
+    monkeypatch.setattr(audio_preview.os, "replace", fake_replace)
 
-    result = cutter.get_track_preview("master.mp4", 7, "source.mkv", job_id)
+    result = audio_preview.get_track_preview("master.mp4", 7, "source.mkv", job_id)
 
     assert result.endswith("preview_abc123_trackabs7.mp4")
     assert replaced["dst"].endswith("preview_abc123_trackabs7.mp4")
@@ -138,10 +139,10 @@ def test_get_track_preview_uses_mp4_output_and_absolute_track_cache_key(tmp_path
 
 
 def test_get_preview_status_defaults_to_idle_when_not_ready(monkeypatch):
-    monkeypatch.setattr(cutter, "_preview_cache_key", lambda _path: "abc123")
-    monkeypatch.setattr(cutter, "get_preview_path_if_ready", lambda _path, _job: None)
+    monkeypatch.setattr(preview, "_preview_cache_key", lambda _path: "abc123")
+    monkeypatch.setattr(preview, "get_preview_path_if_ready", lambda _path, _job: None)
 
-    status = cutter.get_preview_status("source.mkv", "job-1")
+    status = preview.get_preview_status("source.mkv", "job-1")
 
     assert status["state"] == "idle"
     assert status["ready"] is False
@@ -154,10 +155,10 @@ def test_delete_job_cancels_active_operations_and_removes_dir(tmp_path, monkeypa
     job_dir.mkdir(parents=True)
     (job_dir / "preview.tmp.mp4").write_bytes(b"temp")
 
-    monkeypatch.setattr(cutter, "CUTTER_JOBS_DIR", str(tmp_path))
+    monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(tmp_path))
 
     cancel_event = threading.Event()
-    cutter._begin_job_operation(job_id, cancel_event)
+    processes._begin_job_operation(job_id, cancel_event)
 
     class FakeProc:
         def __init__(self):
@@ -177,17 +178,17 @@ def test_delete_job_cancels_active_operations_and_removes_dir(tmp_path, monkeypa
             return 0
 
     proc = FakeProc()
-    cutter._register_job_process(job_id, proc)
+    processes._register_job_process(job_id, proc)
 
     def release_when_cancelled():
         assert cancel_event.wait(timeout=2)
-        cutter._unregister_job_process(job_id, proc)
-        cutter._end_job_operation(job_id, cancel_event)
+        processes._unregister_job_process(job_id, proc)
+        processes._end_job_operation(job_id, cancel_event)
 
     thread = threading.Thread(target=release_when_cancelled)
     thread.start()
 
-    cutter.delete_job(job_id)
+    jobs.delete_job(job_id)
 
     thread.join(timeout=2)
     assert cancel_event.is_set() is True
@@ -219,29 +220,29 @@ def test_cleanup_old_jobs_skips_active_jobs_and_deletes_inactive_expired(tmp_pat
     payload["job_id"] = inactive_job
     (inactive_dir / "job.json").write_text(json.dumps(payload))
 
-    monkeypatch.setattr(cutter, "CUTTER_JOBS_DIR", str(tmp_path))
-    monkeypatch.setattr(cutter, "CUTTER_JOB_TTL", 60)
+    monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(tmp_path))
+    monkeypatch.setattr(config, "CUTTER_JOB_TTL", 60)
 
     cancel_event = threading.Event()
-    cutter._begin_job_operation(active_job, cancel_event)
+    processes._begin_job_operation(active_job, cancel_event)
 
-    cutter.cleanup_old_jobs()
+    jobs.cleanup_old_jobs()
 
     assert active_dir.exists()
     assert not inactive_dir.exists()
 
-    cutter._end_job_operation(active_job, cancel_event)
-    cutter._clear_job_runtime_state(active_job)
+    processes._end_job_operation(active_job, cancel_event)
+    jobs._clear_job_runtime_state(active_job)
 
 
 def test_encode_decode_file_id_round_trip():
-    encoded = cutter.encode_file_id(
+    encoded = jobs.encode_file_id(
         "server",
         "Movies/Show Name/Season 01/Episode:01.mkv",
         "11111111-1111-1111-1111-111111111111",
     )
 
-    source, job_id, base, path = cutter.decode_file_id(encoded)
+    source, job_id, base, path = jobs.decode_file_id(encoded)
     assert source == "server"
     assert job_id == "11111111-1111-1111-1111-111111111111"
     assert base == ""
@@ -250,14 +251,14 @@ def test_encode_decode_file_id_round_trip():
 
 def test_decode_file_id_rejects_malformed_input():
     with pytest.raises(ValueError, match="Invalid file_id"):
-        cutter.decode_file_id("!!!not-base64!!!")
+        jobs.decode_file_id("!!!not-base64!!!")
 
 
 def test_decode_file_id_handles_unpadded_base64():
-    encoded = cutter.encode_file_id("upload", "clip.mp4", "")
+    encoded = jobs.encode_file_id("upload", "clip.mp4", "")
     unpadded = encoded.rstrip("=")
 
-    source, job_id, base, path = cutter.decode_file_id(unpadded)
+    source, job_id, base, path = jobs.decode_file_id(unpadded)
     assert source == "upload"
     assert job_id == ""
     assert base == ""
@@ -268,10 +269,10 @@ def test_encode_decode_file_id_roundtrip(monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "test-key")
     import importlib, app.core.config
     importlib.reload(app.core.config)
-    importlib.reload(cutter)
+    importlib.reload(jobs)
 
-    file_id = cutter.encode_file_id("server", "path/to/file.mp4", job_id="", base="media")
-    source, job_id, base, path = cutter.decode_file_id(file_id)
+    file_id = jobs.encode_file_id("server", "path/to/file.mp4", job_id="", base="media")
+    source, job_id, base, path = jobs.decode_file_id(file_id)
     assert source == "server"
     assert path == "path/to/file.mp4"
     assert base == "media"
@@ -281,9 +282,9 @@ def test_decode_file_id_rejects_tampered_signature(monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "test-key")
     import importlib, app.core.config
     importlib.reload(app.core.config)
-    importlib.reload(cutter)
+    importlib.reload(jobs)
 
-    file_id = cutter.encode_file_id("server", "path/to/file.mp4")
+    file_id = jobs.encode_file_id("server", "path/to/file.mp4")
     # Tamper with the file_id by flipping a character
     import base64
     padding = "=" * (-len(file_id) % 4)
@@ -292,21 +293,21 @@ def test_decode_file_id_rejects_tampered_signature(monkeypatch):
     tampered_id = base64.urlsafe_b64encode(tampered.encode("utf-8")).decode("ascii")
 
     with pytest.raises(ValueError, match="signature"):
-        cutter.decode_file_id(tampered_id)
+        jobs.decode_file_id(tampered_id)
 
 
 def test_decode_file_id_rejects_unsigned_legacy_format(monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "test-key")
     import importlib, app.core.config
     importlib.reload(app.core.config)
-    importlib.reload(cutter)
+    importlib.reload(jobs)
 
     import base64
     raw = "server||media|path/to/file.mp4"
     unsigned_id = base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii")
 
     with pytest.raises(ValueError, match="signature"):
-        cutter.decode_file_id(unsigned_id)
+        jobs.decode_file_id(unsigned_id)
 
 
 @pytest.mark.parametrize(
@@ -319,19 +320,19 @@ def test_decode_file_id_rejects_unsigned_legacy_format(monkeypatch):
     ],
 )
 def test_needs_transcoding_cases(audio_codec, filepath, video_codec, expected):
-    assert cutter.needs_transcoding(audio_codec, filepath, video_codec) is expected
+    assert probe.needs_transcoding(audio_codec, filepath, video_codec) is expected
 
 
 def test_get_job_dir_rejects_non_uuid(tmp_path, monkeypatch):
-    monkeypatch.setattr(cutter, "CUTTER_JOBS_DIR", str(tmp_path))
+    monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(tmp_path))
 
     with pytest.raises(ValueError, match="Invalid job_id format"):
-        cutter.get_job_dir("not-a-uuid")
+        jobs.get_job_dir("not-a-uuid")
 
 
 def test_cut_file_multi_track_mapping(tmp_path, monkeypatch):
-    monkeypatch.setattr(cutter, "CUTTER_JOBS_DIR", str(tmp_path))
-    monkeypatch.setattr(cutter, "collision_safe_path", lambda p: p)
+    monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(tmp_path))
+    monkeypatch.setattr(cut, "collision_safe_path", lambda p: p)
 
     captured_cmd = {}
 
@@ -350,7 +351,7 @@ def test_cut_file_multi_track_mapping(tmp_path, monkeypatch):
         captured_cmd["cmd"] = cmd
         return FakeProc()
 
-    monkeypatch.setattr(cutter.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(cut.subprocess, "Popen", fake_popen)
 
     audio_streams = [
         {"index": 1, "bit_rate": 192000},
@@ -366,7 +367,7 @@ def test_cut_file_multi_track_mapping(tmp_path, monkeypatch):
     out = tmp_path / "output.mkv"
     out.touch()
 
-    cutter.cut_file(
+    cut.cut_file(
         filepath="/fake/input.mkv",
         in_point=10.0,
         out_point=40.0,
@@ -398,8 +399,8 @@ def test_cut_file_multi_track_mapping(tmp_path, monkeypatch):
 
 
 def test_cut_file_keep_quality_adds_bitrate_flags(tmp_path, monkeypatch):
-    monkeypatch.setattr(cutter, "CUTTER_JOBS_DIR", str(tmp_path))
-    monkeypatch.setattr(cutter, "collision_safe_path", lambda p: p)
+    monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(tmp_path))
+    monkeypatch.setattr(cut, "collision_safe_path", lambda p: p)
     monkeypatch.setattr(hwaccel, "_detected", True)
 
     captured_cmd = {}
@@ -419,7 +420,7 @@ def test_cut_file_keep_quality_adds_bitrate_flags(tmp_path, monkeypatch):
         captured_cmd["cmd"] = cmd
         return FakeProc()
 
-    monkeypatch.setattr(cutter.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(cut.subprocess, "Popen", fake_popen)
 
     audio_streams = [{"index": 1, "bit_rate": 192000}]
     audio_tracks = [{"index": 1, "mode": "reencode", "codec": "aac"}]
@@ -427,7 +428,7 @@ def test_cut_file_keep_quality_adds_bitrate_flags(tmp_path, monkeypatch):
     out = tmp_path / "output.mp4"
     out.touch()
 
-    cutter.cut_file(
+    cut.cut_file(
         filepath="/fake/input.mp4",
         in_point=0.0,
         out_point=30.0,
@@ -451,8 +452,8 @@ def test_cut_file_keep_quality_adds_bitrate_flags(tmp_path, monkeypatch):
 
 
 def test_cut_file_keep_quality_skips_zero_bitrate(tmp_path, monkeypatch):
-    monkeypatch.setattr(cutter, "CUTTER_JOBS_DIR", str(tmp_path))
-    monkeypatch.setattr(cutter, "collision_safe_path", lambda p: p)
+    monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(tmp_path))
+    monkeypatch.setattr(cut, "collision_safe_path", lambda p: p)
     monkeypatch.setattr(hwaccel, "_detected", True)
 
     captured_cmd = {}
@@ -472,7 +473,7 @@ def test_cut_file_keep_quality_skips_zero_bitrate(tmp_path, monkeypatch):
         captured_cmd["cmd"] = cmd
         return FakeProc()
 
-    monkeypatch.setattr(cutter.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(cut.subprocess, "Popen", fake_popen)
 
     audio_streams = [{"index": 1, "bit_rate": 0}]
     audio_tracks = [{"index": 1, "mode": "reencode", "codec": "aac"}]
@@ -480,7 +481,7 @@ def test_cut_file_keep_quality_skips_zero_bitrate(tmp_path, monkeypatch):
     out = tmp_path / "output.mp4"
     out.touch()
 
-    cutter.cut_file(
+    cut.cut_file(
         filepath="/fake/input.mp4",
         in_point=0.0,
         out_point=30.0,
@@ -502,8 +503,8 @@ def test_cut_file_keep_quality_skips_zero_bitrate(tmp_path, monkeypatch):
 
 
 def test_cut_file_all_tracks_removed(tmp_path, monkeypatch):
-    monkeypatch.setattr(cutter, "CUTTER_JOBS_DIR", str(tmp_path))
-    monkeypatch.setattr(cutter, "collision_safe_path", lambda p: p)
+    monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(tmp_path))
+    monkeypatch.setattr(cut, "collision_safe_path", lambda p: p)
 
     captured_cmd = {}
 
@@ -522,7 +523,7 @@ def test_cut_file_all_tracks_removed(tmp_path, monkeypatch):
         captured_cmd["cmd"] = cmd
         return FakeProc()
 
-    monkeypatch.setattr(cutter.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(cut.subprocess, "Popen", fake_popen)
 
     audio_streams = [{"index": 1, "bit_rate": 192000}]
     audio_tracks = [{"index": 1, "mode": "remove", "codec": None}]
@@ -530,7 +531,7 @@ def test_cut_file_all_tracks_removed(tmp_path, monkeypatch):
     out = tmp_path / "output.mkv"
     out.touch()
 
-    cutter.cut_file(
+    cut.cut_file(
         filepath="/fake/input.mkv",
         in_point=0.0,
         out_point=30.0,
@@ -550,8 +551,8 @@ def test_cut_file_all_tracks_removed(tmp_path, monkeypatch):
 
 
 def test_cut_file_audio_only_per_track(tmp_path, monkeypatch):
-    monkeypatch.setattr(cutter, "CUTTER_JOBS_DIR", str(tmp_path))
-    monkeypatch.setattr(cutter, "collision_safe_path", lambda p: p)
+    monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(tmp_path))
+    monkeypatch.setattr(cut, "collision_safe_path", lambda p: p)
 
     captured_cmd = {}
 
@@ -570,7 +571,7 @@ def test_cut_file_audio_only_per_track(tmp_path, monkeypatch):
         captured_cmd["cmd"] = cmd
         return FakeProc()
 
-    monkeypatch.setattr(cutter.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(cut.subprocess, "Popen", fake_popen)
 
     audio_streams = [{"index": 0, "bit_rate": 320000}]
     audio_tracks = [{"index": 0, "mode": "reencode", "codec": "aac"}]
@@ -578,7 +579,7 @@ def test_cut_file_audio_only_per_track(tmp_path, monkeypatch):
     out = tmp_path / "output.m4a"
     out.touch()
 
-    cutter.cut_file(
+    cut.cut_file(
         filepath="/fake/input.flac",
         in_point=0.0,
         out_point=60.0,
@@ -600,8 +601,8 @@ def test_cut_file_audio_only_per_track(tmp_path, monkeypatch):
 
 
 def test_cut_file_backwards_compat_no_audio_tracks(tmp_path, monkeypatch):
-    monkeypatch.setattr(cutter, "CUTTER_JOBS_DIR", str(tmp_path))
-    monkeypatch.setattr(cutter, "collision_safe_path", lambda p: p)
+    monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(tmp_path))
+    monkeypatch.setattr(cut, "collision_safe_path", lambda p: p)
 
     captured_cmd = {}
 
@@ -620,12 +621,12 @@ def test_cut_file_backwards_compat_no_audio_tracks(tmp_path, monkeypatch):
         captured_cmd["cmd"] = cmd
         return FakeProc()
 
-    monkeypatch.setattr(cutter.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(cut.subprocess, "Popen", fake_popen)
 
     out = tmp_path / "output.mp4"
     out.touch()
 
-    cutter.cut_file(
+    cut.cut_file(
         filepath="/fake/input.mp4",
         in_point=0.0,
         out_point=30.0,
@@ -663,10 +664,10 @@ def test_migrate_jobs_adds_base_to_old_job(tmp_path, monkeypatch):
         "status": "ready",
     })
 
-    monkeypatch.setattr(cutter, "CUTTER_JOBS_DIR", str(tmp_path))
-    monkeypatch.setattr(cutter, "BASE_PATH_LABELS", {"media": "/media"})
+    monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(tmp_path))
+    monkeypatch.setattr(config, "BASE_PATH_LABELS", {"media": "/media"})
 
-    count = cutter.migrate_jobs()
+    count = jobs.migrate_jobs()
 
     assert count == 1
     meta = json.loads((tmp_path / job_id / "job.json").read_text())
@@ -693,13 +694,13 @@ def test_migrate_jobs_infers_base_from_absolute_path(tmp_path, monkeypatch):
         "status": "ready",
     })
 
-    monkeypatch.setattr(cutter, "CUTTER_JOBS_DIR", str(jobs_dir))
+    monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(jobs_dir))
     monkeypatch.setattr(
-        cutter, "BASE_PATH_LABELS",
+        config, "BASE_PATH_LABELS",
         {"nas1": str(nas1), "nas2": str(nas2)},
     )
 
-    cutter.migrate_jobs()
+    jobs.migrate_jobs()
 
     meta = json.loads((jobs_dir / job_id / "job.json").read_text())
     assert meta["base"] == "nas2"
@@ -717,10 +718,10 @@ def test_migrate_jobs_skips_already_migrated(tmp_path, monkeypatch):
         "status": "ready",
     })
 
-    monkeypatch.setattr(cutter, "CUTTER_JOBS_DIR", str(tmp_path))
-    monkeypatch.setattr(cutter, "BASE_PATH_LABELS", {"media": "/media"})
+    monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(tmp_path))
+    monkeypatch.setattr(config, "BASE_PATH_LABELS", {"media": "/media"})
 
-    count = cutter.migrate_jobs()
+    count = jobs.migrate_jobs()
     assert count == 0
 
 
@@ -730,24 +731,24 @@ def test_migrate_jobs_survives_corrupt_json(tmp_path, monkeypatch):
     job_dir.mkdir(parents=True)
     (job_dir / "job.json").write_text("{corrupt json!!!")
 
-    monkeypatch.setattr(cutter, "CUTTER_JOBS_DIR", str(tmp_path))
-    monkeypatch.setattr(cutter, "BASE_PATH_LABELS", {"media": "/media"})
+    monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(tmp_path))
+    monkeypatch.setattr(config, "BASE_PATH_LABELS", {"media": "/media"})
 
-    count = cutter.migrate_jobs()
+    count = jobs.migrate_jobs()
     assert count == 0
 
 
 def test_create_job_includes_schema_version(tmp_path, monkeypatch):
-    monkeypatch.setattr(cutter, "CUTTER_JOBS_DIR", str(tmp_path))
+    monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(tmp_path))
 
-    job_id = cutter.create_job(
+    job_id = jobs.create_job(
         source="upload",
         original_name="clip.mp4",
         original_path="clip.mp4",
         base="media",
     )
 
-    meta = cutter.load_job_metadata(job_id)
+    meta = jobs.load_job_metadata(job_id)
     assert meta["schema_version"] == 2
 
 
@@ -767,7 +768,7 @@ def test_stop_process_handles_poll_exception_terminate():
             self.killed = True
 
     proc = FailingPollProc()
-    cutter._stop_process(proc, kill=False)
+    processes._stop_process(proc, kill=False)
     assert proc.terminated is True
     assert proc.killed is False
 
@@ -788,7 +789,7 @@ def test_stop_process_handles_poll_exception_kill():
             self.killed = True
 
     proc = FailingPollProc()
-    cutter._stop_process(proc, kill=True)
+    processes._stop_process(proc, kill=True)
     assert proc.killed is True
     assert proc.terminated is False
 
@@ -809,7 +810,7 @@ def test_stop_process_skips_already_exited_process():
             self.killed = True
 
     proc = ExitedProc()
-    cutter._stop_process(proc, kill=True)
+    processes._stop_process(proc, kill=True)
     assert proc.killed is False
     assert proc.terminated is False
 

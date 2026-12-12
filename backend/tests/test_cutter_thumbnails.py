@@ -15,7 +15,7 @@ import types
 
 import pytest
 
-from app import cutter
+from app.cutter import probe, thumbnails
 
 TILE_BYTES = 160 * 90 * 3
 
@@ -85,33 +85,33 @@ class FakeFfmpeg:
 @pytest.fixture
 def probe_4k(monkeypatch):
     monkeypatch.setattr(
-        cutter,
+        thumbnails,
         "probe_file",
         lambda _path: {"duration": 100.0, "width": 3840, "height": 2160},
     )
 
 
 def test_tile_height_keeps_aspect():
-    assert cutter._thumb_tile_height(3840, 2160) == 90
-    assert cutter._thumb_tile_height(1080, 1920) == 284
-    assert cutter._thumb_tile_height(None, 1080) == 90
-    assert cutter._thumb_tile_height(0, 0) == 90
+    assert thumbnails._thumb_tile_height(3840, 2160) == 90
+    assert thumbnails._thumb_tile_height(1080, 1920) == 284
+    assert thumbnails._thumb_tile_height(None, 1080) == 90
+    assert thumbnails._thumb_tile_height(0, 0) == 90
     for w, h in [(1920, 1080), (720, 576), (1000, 333), (1440, 1080)]:
-        assert cutter._thumb_tile_height(w, h) % 2 == 0
+        assert thumbnails._thumb_tile_height(w, h) % 2 == 0
 
 
 def test_tile_height_swaps_for_rotated_video():
     # Stored 1920x1080 with 90/270 rotation: ffmpeg autorotates to portrait.
-    assert cutter._thumb_tile_height(1920, 1080, rotation=90) == 284
-    assert cutter._thumb_tile_height(1920, 1080, rotation=270) == 284
-    assert cutter._thumb_tile_height(1920, 1080, rotation=180) == 90
-    assert cutter._thumb_tile_height(1920, 1080, rotation=0) == 90
+    assert thumbnails._thumb_tile_height(1920, 1080, rotation=90) == 284
+    assert thumbnails._thumb_tile_height(1920, 1080, rotation=270) == 284
+    assert thumbnails._thumb_tile_height(1920, 1080, rotation=180) == 90
+    assert thumbnails._thumb_tile_height(1920, 1080, rotation=0) == 90
 
 
 def test_tile_height_is_capped():
     # A broken probe (100x10000) must not produce 160x16000 tiles.
-    assert cutter._thumb_tile_height(100, 10000) == 320
-    assert cutter._thumb_tile_height(1080, 1920) == 284
+    assert thumbnails._thumb_tile_height(100, 10000) == 320
+    assert thumbnails._thumb_tile_height(1080, 1920) == 284
 
 
 def _probe_json(video_stream):
@@ -137,33 +137,33 @@ def _probe_json(video_stream):
 def test_probe_file_reports_rotation(monkeypatch, extra, expected):
     stdout = _probe_json({"width": 1920, "height": 1080, **extra})
     monkeypatch.setattr(
-        cutter.subprocess,
+        probe.subprocess,
         "run",
         lambda cmd, **kw: types.SimpleNamespace(returncode=0, stdout=stdout, stderr=""),
     )
-    assert cutter.probe_file("/media/x.mp4")["rotation"] == expected
+    assert probe.probe_file("/media/x.mp4")["rotation"] == expected
 
 
 def test_strip_uses_rotation_for_tile_height(monkeypatch):
     monkeypatch.setattr(
-        cutter,
+        thumbnails,
         "probe_file",
         lambda _p: {"duration": 100.0, "width": 1920, "height": 1080, "rotation": 90},
     )
     fake = FakeFfmpeg()
     fake.tile_bytes = 160 * 284 * 3
-    monkeypatch.setattr(cutter.subprocess, "run", fake)
+    monkeypatch.setattr(thumbnails.subprocess, "run", fake)
 
-    cutter.generate_thumbnail_strip("/media/x.mp4", count=2)
+    thumbnails.generate_thumbnail_strip("/media/x.mp4", count=2)
 
     assert _arg_after(fake.final_calls[0][0], "-s") == "160x284"
 
 
 def test_grab_uses_low_memory_decoder_flags(monkeypatch):
     fake = FakeFfmpeg()
-    monkeypatch.setattr(cutter.subprocess, "run", fake)
+    monkeypatch.setattr(thumbnails.subprocess, "run", fake)
 
-    frame = cutter._grab_thumbnail_frame("/media/x.webm", 50.0, 90)
+    frame = thumbnails._grab_thumbnail_frame("/media/x.webm", 50.0, 90)
 
     assert frame == FakeFfmpeg.fill_for("50.000")
     cmd = fake.grab_cmds[0]
@@ -194,23 +194,23 @@ def test_grab_uses_low_memory_decoder_flags(monkeypatch):
 
 def test_grab_returns_none_on_short_output(monkeypatch):
     monkeypatch.setattr(
-        cutter.subprocess,
+        thumbnails.subprocess,
         "run",
         lambda cmd, **kw: types.SimpleNamespace(returncode=0, stdout=b"", stderr=b""),
     )
-    assert cutter._grab_thumbnail_frame("/media/x.webm", 99.0, 90) is None
+    assert thumbnails._grab_thumbnail_frame("/media/x.webm", 99.0, 90) is None
 
 
 def test_grab_logs_exit_code_and_stderr_tail(monkeypatch, caplog):
     monkeypatch.setattr(
-        cutter.subprocess,
+        thumbnails.subprocess,
         "run",
         lambda cmd, **kw: types.SimpleNamespace(
             returncode=183, stdout=b"", stderr=b"x" * 2000 + b"Invalid data found"
         ),
     )
     with caplog.at_level(logging.WARNING, logger="app.cutter"):
-        assert cutter._grab_thumbnail_frame("/media/x.webm", 12.0, 90) is None
+        assert thumbnails._grab_thumbnail_frame("/media/x.webm", 12.0, 90) is None
     text = caplog.text
     assert "183" in text
     assert "Invalid data found" in text
@@ -219,9 +219,9 @@ def test_grab_logs_exit_code_and_stderr_tail(monkeypatch, caplog):
 
 def test_grab_skips_when_deadline_passed(monkeypatch):
     fake = FakeFfmpeg()
-    monkeypatch.setattr(cutter.subprocess, "run", fake)
+    monkeypatch.setattr(thumbnails.subprocess, "run", fake)
 
-    frame = cutter._grab_thumbnail_frame(
+    frame = thumbnails._grab_thumbnail_frame(
         "/media/x.webm", 1.0, 90, deadline=time.monotonic() - 1
     )
 
@@ -231,23 +231,23 @@ def test_grab_skips_when_deadline_passed(monkeypatch):
 
 def test_grab_timeout_is_capped_by_deadline(monkeypatch):
     fake = FakeFfmpeg()
-    monkeypatch.setattr(cutter.subprocess, "run", fake)
+    monkeypatch.setattr(thumbnails.subprocess, "run", fake)
 
-    cutter._grab_thumbnail_frame("/media/x.webm", 1.0, 90, deadline=time.monotonic() + 5)
+    thumbnails._grab_thumbnail_frame("/media/x.webm", 1.0, 90, deadline=time.monotonic() + 5)
 
     assert 0 < fake.grab_kwargs[0]["timeout"] <= 5
 
 
 def test_grab_gives_up_waiting_for_a_slot_at_deadline(monkeypatch):
     slots = threading.BoundedSemaphore(1)
-    monkeypatch.setattr(cutter, "_thumb_grab_slots", slots)
+    monkeypatch.setattr(thumbnails, "_thumb_grab_slots", slots)
     fake = FakeFfmpeg()
-    monkeypatch.setattr(cutter.subprocess, "run", fake)
+    monkeypatch.setattr(thumbnails.subprocess, "run", fake)
 
     slots.acquire()  # someone else holds the only slot
     try:
         started = time.monotonic()
-        frame = cutter._grab_thumbnail_frame(
+        frame = thumbnails._grab_thumbnail_frame(
             "/media/x.webm", 1.0, 90, deadline=time.monotonic() + 0.2
         )
         waited = time.monotonic() - started
@@ -260,11 +260,11 @@ def test_grab_gives_up_waiting_for_a_slot_at_deadline(monkeypatch):
 
 
 def test_strip_stops_grabbing_at_overall_deadline(monkeypatch, probe_4k):
-    monkeypatch.setattr(cutter, "_THUMB_STRIP_DEADLINE", 0.12)
+    monkeypatch.setattr(thumbnails, "_THUMB_STRIP_DEADLINE", 0.12)
     fake = FakeFfmpeg(delay=0.05)
-    monkeypatch.setattr(cutter.subprocess, "run", fake)
+    monkeypatch.setattr(thumbnails.subprocess, "run", fake)
 
-    result = cutter.generate_thumbnail_strip("/media/x.webm", count=40)
+    result = thumbnails.generate_thumbnail_strip("/media/x.webm", count=40)
 
     assert result == b"JPEG"
     assert 0 < len(fake.grab_cmds) < 40
@@ -276,15 +276,15 @@ def test_grab_returns_none_on_timeout(monkeypatch):
     def hang(cmd, **kw):
         raise subprocess.TimeoutExpired(cmd, 30)
 
-    monkeypatch.setattr(cutter.subprocess, "run", hang)
-    assert cutter._grab_thumbnail_frame("/media/x.webm", 10.0, 90) is None
+    monkeypatch.setattr(thumbnails.subprocess, "run", hang)
+    assert thumbnails._grab_thumbnail_frame("/media/x.webm", 10.0, 90) is None
 
 
 def test_strip_runs_one_grab_per_position_and_encodes_tile(monkeypatch, probe_4k):
     fake = FakeFfmpeg()
-    monkeypatch.setattr(cutter.subprocess, "run", fake)
+    monkeypatch.setattr(thumbnails.subprocess, "run", fake)
 
-    result = cutter.generate_thumbnail_strip("/media/x.webm", count=5)
+    result = thumbnails.generate_thumbnail_strip("/media/x.webm", count=5)
 
     assert result == b"JPEG"
     positions = sorted(_arg_after(c, "-ss") for c in fake.grab_cmds)
@@ -306,9 +306,9 @@ def test_strip_runs_one_grab_per_position_and_encodes_tile(monkeypatch, probe_4k
 
 def test_strip_never_exceeds_parallel_cap(monkeypatch, probe_4k):
     fake = FakeFfmpeg(delay=0.05)
-    monkeypatch.setattr(cutter.subprocess, "run", fake)
+    monkeypatch.setattr(thumbnails.subprocess, "run", fake)
 
-    cutter.generate_thumbnail_strip("/media/x.webm", count=12)
+    thumbnails.generate_thumbnail_strip("/media/x.webm", count=12)
 
     assert len(fake.grab_cmds) == 12
     assert 1 < fake.max_in_flight <= 4
@@ -318,11 +318,11 @@ def test_parallel_cap_is_shared_across_concurrent_strips(monkeypatch, probe_4k):
     """Several strip requests at once (fast file switching, several users)
     must not multiply the number of live decoders."""
     fake = FakeFfmpeg(delay=0.05)
-    monkeypatch.setattr(cutter.subprocess, "run", fake)
+    monkeypatch.setattr(thumbnails.subprocess, "run", fake)
 
     threads = [
         threading.Thread(
-            target=cutter.generate_thumbnail_strip, args=(f"/media/{i}.webm", 8)
+            target=thumbnails.generate_thumbnail_strip, args=(f"/media/{i}.webm", 8)
         )
         for i in range(3)
     ]
@@ -350,7 +350,7 @@ def test_real_ffmpeg_long_gop_positions_get_previous_keyframe(tmp_path):
         check=True,
     )
 
-    at = {pos: cutter._grab_thumbnail_frame(str(src), pos, 90) for pos in (0, 3, 10, 15, 19)}
+    at = {pos: thumbnails._grab_thumbnail_frame(str(src), pos, 90) for pos in (0, 3, 10, 15, 19)}
 
     assert all(frame is not None for frame in at.values()), {
         pos: frame is None for pos, frame in at.items()
@@ -362,9 +362,9 @@ def test_real_ffmpeg_long_gop_positions_get_previous_keyframe(tmp_path):
 
 def test_failed_position_becomes_black_tile(monkeypatch, probe_4k):
     fake = FakeFfmpeg(fail_positions={"40.000"})
-    monkeypatch.setattr(cutter.subprocess, "run", fake)
+    monkeypatch.setattr(thumbnails.subprocess, "run", fake)
 
-    cutter.generate_thumbnail_strip("/media/x.webm", count=5)
+    thumbnails.generate_thumbnail_strip("/media/x.webm", count=5)
 
     raw = fake.final_calls[0][1]["input"]
     tiles = [raw[i * TILE_BYTES : (i + 1) * TILE_BYTES] for i in range(5)]
@@ -375,24 +375,24 @@ def test_failed_position_becomes_black_tile(monkeypatch, probe_4k):
 
 def test_all_positions_failed_raises(monkeypatch, probe_4k):
     fake = FakeFfmpeg(all_fail=True)
-    monkeypatch.setattr(cutter.subprocess, "run", fake)
+    monkeypatch.setattr(thumbnails.subprocess, "run", fake)
 
     with pytest.raises(RuntimeError, match="thumbnail"):
-        cutter.generate_thumbnail_strip("/media/x.webm", count=5)
+        thumbnails.generate_thumbnail_strip("/media/x.webm", count=5)
     assert fake.final_calls == []
 
 
 def test_final_encode_failure_raises(monkeypatch, probe_4k):
     fake = FakeFfmpeg(final_rc=1)
-    monkeypatch.setattr(cutter.subprocess, "run", fake)
+    monkeypatch.setattr(thumbnails.subprocess, "run", fake)
 
     with pytest.raises(RuntimeError, match="boom"):
-        cutter.generate_thumbnail_strip("/media/x.webm", count=5)
+        thumbnails.generate_thumbnail_strip("/media/x.webm", count=5)
 
 
 def test_zero_duration_still_raises(monkeypatch):
     monkeypatch.setattr(
-        cutter, "probe_file", lambda _p: {"duration": 0.0, "width": 1920, "height": 1080}
+        thumbnails, "probe_file", lambda _p: {"duration": 0.0, "width": 1920, "height": 1080}
     )
     with pytest.raises(RuntimeError):
-        cutter.generate_thumbnail_strip("/media/x.webm", count=5)
+        thumbnails.generate_thumbnail_strip("/media/x.webm", count=5)
