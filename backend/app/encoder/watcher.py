@@ -18,7 +18,7 @@ from collections.abc import Callable
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 
-from app import config
+from app.core import config
 from app.encoder.events import EventBroadcaster, job_to_payload
 from app.encoder.reprocess import (
     AuthorizedPathContext,

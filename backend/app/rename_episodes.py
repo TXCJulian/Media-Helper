@@ -7,9 +7,9 @@ from difflib import SequenceMatcher
 
 import requests
 
-from app.config import TMDB_API_KEY as API_KEY
-from app.config import VALID_VIDEO_EXT
-from app.fs_utils import collision_safe_path, flush_directory
+from app.core.config import TMDB_API_KEY as API_KEY
+from app.core.config import VALID_VIDEO_EXT
+from app.core.fs_utils import collision_safe_path, flush_directory
 
 logger = logging.getLogger(__name__)
 

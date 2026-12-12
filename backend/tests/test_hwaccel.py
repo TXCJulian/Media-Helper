@@ -1,4 +1,4 @@
-"""Tests for app.hwaccel - GPU hardware acceleration detection and arg building."""
+"""Tests for app.core.hwaccel - GPU hardware acceleration detection and arg building."""
 
 from unittest.mock import patch
 import subprocess
@@ -20,7 +20,7 @@ CompletedResult = subprocess.CompletedProcess
 def _cleanup_hwaccel_patcher():
     """Stop the config patcher left active by _reload_hwaccel after each test."""
     yield
-    import app.hwaccel as hwaccel_mod
+    import app.core.hwaccel as hwaccel_mod
     patcher = getattr(hwaccel_mod, "_test_hwaccel_patcher", None)
     if patcher:
         patcher.stop()
@@ -100,8 +100,8 @@ def _reload_hwaccel(hwaccel_value: str = ""):
     """
     import importlib
     from unittest.mock import patch as _patch
-    import app.config as config_mod
-    import app.hwaccel as hwaccel_mod
+    import app.core.config as config_mod
+    import app.core.hwaccel as hwaccel_mod
 
     # Stop any previously active patcher from a prior call
     old_patcher = getattr(hwaccel_mod, "_test_hwaccel_patcher", None)
@@ -123,42 +123,42 @@ class TestDetectGpu:
 
     def test_detect_nvidia(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_NVENC_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
             assert hwaccel.get_backend() == "nvidia"
 
     def test_detect_intel_qsv(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_QSV_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
             assert hwaccel.get_backend() == "intel"
 
     def test_detect_amd_amf(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_AMF_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
             assert hwaccel.get_backend() == "amd"
 
     def test_detect_vaapi(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_VAAPI_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
             assert hwaccel.get_backend() == "vaapi"
 
     def test_detect_no_gpu(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_NO_GPU_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
             assert hwaccel.get_backend() == "off"
 
     def test_hwaccel_off_skips_detection(self):
         hwaccel = _reload_hwaccel("off")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             hwaccel.detect_gpu()
             # Should not call ffmpeg at all
             mock_run.assert_not_called()
@@ -166,17 +166,17 @@ class TestDetectGpu:
 
     def test_unrecognized_hwaccel_value_logs_warning_and_autodetects(self, caplog):
         hwaccel = _reload_hwaccel("banana")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_NVENC_ENCODERS_OUTPUT)
             import logging
-            with caplog.at_level(logging.WARNING, logger="app.hwaccel"):
+            with caplog.at_level(logging.WARNING, logger="app.core.hwaccel"):
                 hwaccel.detect_gpu()
             assert hwaccel.get_backend() == "nvidia"
             assert "banana" in caplog.text
 
     def test_probe_failure_falls_back_to_off(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(
                 _NVENC_ENCODERS_OUTPUT, probe_succeeds=False
             )
@@ -188,7 +188,7 @@ class TestDetectGpu:
         """When both NVENC and VAAPI are available, NVIDIA wins."""
         combined = _NVENC_ENCODERS_OUTPUT + "\n" + _VAAPI_ENCODERS_OUTPUT
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(combined)
             hwaccel.detect_gpu()
             assert hwaccel.get_backend() == "nvidia"
@@ -202,14 +202,14 @@ class TestResolveVideoEncoder:
 
     def test_nvidia_resolves_libx264(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_NVENC_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
         assert hwaccel.resolve_video_encoder("libx264") == "h264_nvenc"
 
     def test_nvidia_resolves_libx265(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_NVENC_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
         assert hwaccel.resolve_video_encoder("libx265") == "hevc_nvenc"
@@ -221,14 +221,14 @@ class TestResolveVideoEncoder:
 
     def test_unknown_encoder_returns_original(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_NVENC_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
         assert hwaccel.resolve_video_encoder("libsomecodec") == "libsomecodec"
 
     def test_intel_resolves_vp9(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_QSV_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
         assert hwaccel.resolve_video_encoder("libvpx-vp9") == "vp9_qsv"
@@ -236,7 +236,7 @@ class TestResolveVideoEncoder:
     def test_nvidia_no_vp9(self):
         """NVIDIA doesn't have VP9 encoder - should fall back to CPU."""
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_NVENC_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
         assert hwaccel.resolve_video_encoder("libvpx-vp9") == "libvpx-vp9"
@@ -250,7 +250,7 @@ class TestGetHwaccelInputArgs:
 
     def test_nvidia_args(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_NVENC_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
         args = hwaccel.get_hwaccel_input_args()
@@ -258,7 +258,7 @@ class TestGetHwaccelInputArgs:
 
     def test_intel_args(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_QSV_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
         args = hwaccel.get_hwaccel_input_args()
@@ -271,7 +271,7 @@ class TestGetHwaccelInputArgs:
 
     def test_returns_copy_not_reference(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_NVENC_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
         a = hwaccel.get_hwaccel_input_args()
@@ -298,7 +298,7 @@ class TestBuildVideoEncodeArgs:
 
     def test_nvidia_crf_translation(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_NVENC_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
         args = hwaccel.build_video_encode_args(
@@ -315,7 +315,7 @@ class TestBuildVideoEncodeArgs:
 
     def test_intel_qsv_args(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_QSV_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
         args = hwaccel.build_video_encode_args(
@@ -328,7 +328,7 @@ class TestBuildVideoEncodeArgs:
 
     def test_amd_amf_args(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_AMF_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
         args = hwaccel.build_video_encode_args(
@@ -342,7 +342,7 @@ class TestBuildVideoEncodeArgs:
 
     def test_vaapi_filter_chain(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_VAAPI_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
         args = hwaccel.build_video_encode_args(
@@ -354,7 +354,7 @@ class TestBuildVideoEncodeArgs:
 
     def test_bitrate_mode(self):
         hwaccel = _reload_hwaccel("")
-        with patch("app.hwaccel.subprocess.run") as mock_run:
+        with patch("app.core.hwaccel.subprocess.run") as mock_run:
             mock_run.side_effect = _make_run_side_effect(_NVENC_ENCODERS_OUTPUT)
             hwaccel.detect_gpu()
         args = hwaccel.build_video_encode_args("libx264", bitrate="5000000")

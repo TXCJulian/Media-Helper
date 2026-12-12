@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from app import config
+from app.core import config
 from app.encoder.events import reprocess_to_payload
 
 logger = logging.getLogger(__name__)

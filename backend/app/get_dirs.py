@@ -4,7 +4,7 @@ import time
 from collections.abc import Callable
 from typing import Generic, TypeVar
 
-from app.config import (
+from app.core.config import (
     BASE_PATH_LABELS,
     BASE_PATHS,
     MUSIC_FOLDER_NAME,

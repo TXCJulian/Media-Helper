@@ -14,8 +14,8 @@ from mutagen.oggopus import OggOpus
 from mutagen.oggvorbis import OggVorbis
 from mutagen.wave import WAVE
 
-from app.config import VALID_MUSIC_EXT
-from app.fs_utils import collision_safe_path, flush_directory
+from app.core.config import VALID_MUSIC_EXT
+from app.core.fs_utils import collision_safe_path, flush_directory
 from app.get_dirs import has_valid_files
 
 logger = logging.getLogger(__name__)

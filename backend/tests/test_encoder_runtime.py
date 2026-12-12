@@ -39,7 +39,7 @@ def _wait_for_terminal(subscription, run_id):
 
 @pytest.fixture
 def runtime_env(tmp_path, monkeypatch):
-    import app.config as config
+    import app.core.config as config
     import app.encoder.queue as queue_mod
     import app.encoder.runtime as runtime_mod
 

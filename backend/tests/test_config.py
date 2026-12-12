@@ -5,7 +5,7 @@ from unittest.mock import patch
 def _reload_config(**env_overrides):
     """Reload config module (and get_dirs which imports from it) with given env vars."""
     import importlib
-    import app.config as config_mod
+    import app.core.config as config_mod
     import app.get_dirs as get_dirs_mod
     with patch.dict(os.environ, env_overrides, clear=False):
         importlib.reload(config_mod)
@@ -38,7 +38,7 @@ def test_label_collision_suffixed():
 def test_default_when_unset():
     """When BASE_PATHS is not set (and dotenv doesn't provide it), default to /media."""
     import importlib
-    import app.config as config_mod
+    import app.core.config as config_mod
     # Must mock load_dotenv at the dotenv module level so reload() calls the mock
     with patch("dotenv.load_dotenv"), \
          patch.dict(os.environ, {}, clear=True):
@@ -49,7 +49,7 @@ def test_default_when_unset():
 def test_base_path_singular_fallback():
     """When only BASE_PATH (singular) is set, it should be used as fallback."""
     import importlib
-    import app.config as config_mod
+    import app.core.config as config_mod
     with patch("dotenv.load_dotenv"), \
          patch.dict(os.environ, {"BASE_PATH": "/mnt/nas"}, clear=True):
         importlib.reload(config_mod)
@@ -59,7 +59,7 @@ def test_base_path_singular_fallback():
 def test_base_paths_takes_precedence():
     """When both BASE_PATHS and BASE_PATH are set, BASE_PATHS wins."""
     import importlib
-    import app.config as config_mod
+    import app.core.config as config_mod
     with patch("dotenv.load_dotenv"), \
          patch.dict(os.environ, {"BASE_PATHS": "/media1,/media2", "BASE_PATH": "/old"}, clear=True):
         importlib.reload(config_mod)

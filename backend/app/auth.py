@@ -5,7 +5,7 @@ import bcrypt
 from fastapi import Request, Response
 from itsdangerous import BadSignature, SignatureExpired, TimestampSigner
 
-from app.config import _PASSWORD_HASH, AUTH_ENABLED, AUTH_USERNAME, SECRET_KEY
+from app.core.config import _PASSWORD_HASH, AUTH_ENABLED, AUTH_USERNAME, SECRET_KEY
 
 logger = logging.getLogger(__name__)
 

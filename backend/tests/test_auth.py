@@ -25,7 +25,7 @@ def auth_client(tmp_media_dir):
         "SECRET_KEY": "test-secret-key-for-auth-tests",
     }
     with patch.dict(os.environ, env):
-        import app.config as config_mod
+        import app.core.config as config_mod
         importlib.reload(config_mod)
         import app.auth as auth_mod
         importlib.reload(auth_mod)
@@ -51,7 +51,7 @@ def noauth_client(tmp_media_dir):
         "SECRET_KEY": "test-secret-key-for-noauth-tests",
     }
     with patch.dict(os.environ, env):
-        import app.config as config_mod
+        import app.core.config as config_mod
         importlib.reload(config_mod)
         import app.auth as auth_mod
         importlib.reload(auth_mod)

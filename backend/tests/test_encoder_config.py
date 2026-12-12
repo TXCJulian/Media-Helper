@@ -2,7 +2,7 @@ import importlib
 
 import pytest
 
-from app import config
+from app.core import config
 
 
 def _reload(monkeypatch, **env):

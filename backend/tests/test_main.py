@@ -132,7 +132,7 @@ class TestDirectoryEndpoints:
     def test_download_directories_available_for_download_feature(self, client, monkeypatch):
         import app.main as main_mod
 
-        monkeypatch.setattr(main_mod, "ENABLED_FEATURES_SET", {"download"})
+        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"download"})
         monkeypatch.setattr(
             main_mod,
             "_get_download_dirs_cached",
@@ -153,7 +153,7 @@ class TestDirectoryEndpoints:
     def test_download_directory_search_filters_paths(self, client, monkeypatch):
         import app.main as main_mod
 
-        monkeypatch.setattr(main_mod, "ENABLED_FEATURES_SET", {"download"})
+        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"download"})
         monkeypatch.setattr(
             main_mod,
             "_get_download_dirs_cached",
@@ -171,14 +171,14 @@ class TestDirectoryEndpoints:
     def test_cutter_directory_endpoint_is_not_enabled_by_download_alone(self, client, monkeypatch):
         import app.main as main_mod
 
-        monkeypatch.setattr(main_mod, "ENABLED_FEATURES_SET", {"download"})
+        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"download"})
 
         assert client.get("/directories/media").status_code == 404
 
     def test_cutter_directory_endpoint_uses_cutter_cache_and_filters(self, client, monkeypatch):
         import app.main as main_mod
 
-        monkeypatch.setattr(main_mod, "ENABLED_FEATURES_SET", {"cutter"})
+        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"cutter"})
         monkeypatch.setattr(
             main_mod,
             "_get_cutter_dirs_cached",
@@ -262,7 +262,7 @@ class TestPathTraversal:
         # short-circuit with a 404 and the traversal check would never run.
         import app.main as main_mod
 
-        monkeypatch.setattr(main_mod, "ENABLED_FEATURES_SET", {"lyrics"})
+        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"lyrics"})
 
         resp = client.get("/transcribe/files", params={
             "directory": "../../../etc",
@@ -352,7 +352,7 @@ class TestDownloaderEndpoints:
             "SECRET_KEY": "test-secret-key",
             "ENABLED_FEATURES": "episodes",
         }):
-            import app.config as config_mod
+            import app.core.config as config_mod
             importlib.reload(config_mod)
             import app.auth as auth_mod
             importlib.reload(auth_mod)
@@ -395,7 +395,7 @@ class TestDownloaderEndpoints:
             "DOWNLOADER_DB": str(tmp_path / "dl-data" / "downloader.db"),
             "CUTTER_JOBS_DIR": str(tmp_path / "cutter-jobs"),
         }):
-            import app.config as config_mod
+            import app.core.config as config_mod
             importlib.reload(config_mod)
             import app.auth as auth_mod
             importlib.reload(auth_mod)
@@ -436,7 +436,7 @@ class TestEncoderLifespan:
             "SECRET_KEY": "test-secret-key",
             "ENABLED_FEATURES": "episodes",
         }):
-            import app.config as config_mod
+            import app.core.config as config_mod
             importlib.reload(config_mod)
             import app.auth as auth_mod
             importlib.reload(auth_mod)
@@ -471,7 +471,7 @@ class TestEncoderLifespan:
             "ENCODER_DATA_DIR": str(tmp_path / "enc-data"),
             "ENCODER_DB": str(tmp_path / "enc-data" / "encoder.db"),
         }):
-            import app.config as config_mod
+            import app.core.config as config_mod
             importlib.reload(config_mod)
             import app.auth as auth_mod
             importlib.reload(auth_mod)
@@ -506,7 +506,7 @@ class TestEncoderLifespan:
             "ENCODER_DB": str(encoder_db),
             "ENCODER_WATCH_PATHS": str(outside),
         }):
-            import app.config as config_mod
+            import app.core.config as config_mod
             importlib.reload(config_mod)
             import app.auth as auth_mod
             importlib.reload(auth_mod)
@@ -566,7 +566,7 @@ class TestEncoderLifespan:
             "ENCODER_DB": str(tmp_path / "enc-data" / "encoder.db"),
             "ENCODER_WATCH_PATHS": str(watch_dir),
         }):
-            import app.config as config_mod
+            import app.core.config as config_mod
             importlib.reload(config_mod)
             import app.auth as auth_mod
             importlib.reload(auth_mod)
@@ -639,7 +639,7 @@ class TestEncoderLifespan:
             "ENCODER_DB": str(enc_db),
             "ENCODER_WATCH_PATHS": str(watch_dir),
         }):
-            import app.config as config_mod
+            import app.core.config as config_mod
             importlib.reload(config_mod)
             import app.auth as auth_mod
             importlib.reload(auth_mod)
@@ -700,7 +700,7 @@ class TestEncoderLifespan:
             "ENCODER_DB": str(enc_db),
             "ENCODER_WATCH_PATHS": str(watch_dir),
         }):
-            import app.config as config_mod
+            import app.core.config as config_mod
             importlib.reload(config_mod)
             import app.auth as auth_mod
             importlib.reload(auth_mod)
@@ -750,7 +750,7 @@ class TestCutterStreamValidation:
         media_file = tmp_path / "clip.mkv"
         media_file.write_bytes(b"demo")
 
-        monkeypatch.setattr(main_mod, "ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
+        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
         monkeypatch.setattr(main_mod, "decode_file_id", lambda _file_id: ("server", "", "", "clip.mkv"))
         monkeypatch.setattr(
             main_mod,
@@ -777,7 +777,7 @@ class TestCutterStreamValidation:
         media_file = tmp_path / "clip.mkv"
         media_file.write_bytes(b"demo")
 
-        monkeypatch.setattr(main_mod, "ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
+        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
         monkeypatch.setattr(main_mod, "decode_file_id", lambda _file_id: ("server", "", "", "clip.mkv"))
         monkeypatch.setattr(
             main_mod,
@@ -804,7 +804,7 @@ class TestCutterStreamValidation:
         media_file = tmp_path / "clip.mkv"
         media_file.write_bytes(b"demo")
 
-        monkeypatch.setattr(main_mod, "ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
+        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
         monkeypatch.setattr(main_mod, "decode_file_id", lambda _file_id: ("server", "job-1", "", "clip.mkv"))
         monkeypatch.setattr(
             main_mod,
@@ -841,7 +841,7 @@ class TestCutterStreamValidation:
         media_file.write_bytes(b"orig")
         preview_file.write_bytes(b"preview")
 
-        monkeypatch.setattr(main_mod, "ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
+        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
         monkeypatch.setattr(main_mod, "decode_file_id", lambda _file_id: ("server", "job-1", "", "clip.mkv"))
         monkeypatch.setattr(
             main_mod,
@@ -878,7 +878,7 @@ class TestCutterStreamValidation:
         media_file = tmp_path / "clip.mp4"
         media_file.write_bytes(b"demo")
 
-        monkeypatch.setattr(main_mod, "ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
+        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
         monkeypatch.setattr(main_mod, "decode_file_id", lambda _file_id: ("server", "job-1", "", "clip.mp4"))
         monkeypatch.setattr(
             main_mod,
@@ -909,7 +909,7 @@ class TestCutterPreviewStatus:
         media_file = tmp_path / "clip.mp4"
         media_file.write_bytes(b"demo")
 
-        monkeypatch.setattr(main_mod, "ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
+        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
         monkeypatch.setattr(main_mod, "decode_file_id", lambda _file_id: ("server", "", "", "clip.mp4"))
         monkeypatch.setattr(
             main_mod,
@@ -938,7 +938,7 @@ class TestCutterDeleteJob:
     def test_delete_job_returns_conflict_for_busy_job(self, client, monkeypatch):
         import app.main as main_mod
 
-        monkeypatch.setattr(main_mod, "ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
+        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
 
         def fake_delete_job(_job_id):
             raise RuntimeError("Job is still busy and could not be deleted")
@@ -1088,7 +1088,7 @@ class TestCutterStatusEndpoint:
     def test_absent_when_cutter_feature_disabled(self, client, monkeypatch):
         import app.main as main_mod
 
-        monkeypatch.setattr(main_mod, "ENABLED_FEATURES_SET", {"episodes"})
+        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes"})
 
         resp = client.get("/cutter/status")
 
@@ -1102,7 +1102,7 @@ class TestCutterValidation:
         media_file = tmp_path / "clip.mp4"
         media_file.write_bytes(b"demo")
 
-        monkeypatch.setattr(main_mod, "ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
+        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
         monkeypatch.setattr(main_mod, "get_job_dir", lambda _job_id: str(tmp_path))
         monkeypatch.setattr(main_mod, "resolve_cutter_path", lambda *_args, **_kwargs: str(media_file))
 
@@ -1137,7 +1137,7 @@ class TestCutterValidation:
         media_file = tmp_path / "test.mp4"
         media_file.write_bytes(b"demo")
 
-        monkeypatch.setattr(main_mod, "ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
+        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
         monkeypatch.setattr(main_mod, "get_job_dir", lambda _job_id: str(tmp_path))
         monkeypatch.setattr(main_mod, "resolve_cutter_path", lambda *_args, **_kwargs: str(media_file))
 
@@ -1175,7 +1175,7 @@ class TestTranscribeStart:
         for name in names:
             (album / name).write_bytes(b"\x00" * 100)
 
-        monkeypatch.setattr(main_mod, "ENABLED_FEATURES_SET", {"lyrics", "music"})
+        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"lyrics", "music"})
         monkeypatch.setattr(main_mod, "TRANSCRIBER_URL", "http://transcriber:3334")
         monkeypatch.setattr(
             main_mod, "transcribe_file", lambda **_kwargs: ([], None)
@@ -1413,7 +1413,7 @@ class TestCutterJobListEnrichment:
         import app.cutter as cutter_mod
         import app.main as main_mod
 
-        monkeypatch.setattr(main_mod, "ENABLED_FEATURES_SET", {"cutter"})
+        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"cutter"})
         jobs_dir = tmp_path / "cutter-jobs"
         job_id = "11111111-1111-1111-1111-111111111111"
         self._write_job(jobs_dir, job_id, base_label)

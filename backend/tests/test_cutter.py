@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import pytest
 
 from app import cutter
-from app import hwaccel
+from app.core import hwaccel
 
 
 def test_audio_relative_index_raises_for_unknown_stream():
@@ -266,8 +266,8 @@ def test_decode_file_id_handles_unpadded_base64():
 
 def test_encode_decode_file_id_roundtrip(monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "test-key")
-    import importlib, app.config
-    importlib.reload(app.config)
+    import importlib, app.core.config
+    importlib.reload(app.core.config)
     importlib.reload(cutter)
 
     file_id = cutter.encode_file_id("server", "path/to/file.mp4", job_id="", base="media")
@@ -279,8 +279,8 @@ def test_encode_decode_file_id_roundtrip(monkeypatch):
 
 def test_decode_file_id_rejects_tampered_signature(monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "test-key")
-    import importlib, app.config
-    importlib.reload(app.config)
+    import importlib, app.core.config
+    importlib.reload(app.core.config)
     importlib.reload(cutter)
 
     file_id = cutter.encode_file_id("server", "path/to/file.mp4")
@@ -297,8 +297,8 @@ def test_decode_file_id_rejects_tampered_signature(monkeypatch):
 
 def test_decode_file_id_rejects_unsigned_legacy_format(monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "test-key")
-    import importlib, app.config
-    importlib.reload(app.config)
+    import importlib, app.core.config
+    importlib.reload(app.core.config)
     importlib.reload(cutter)
 
     import base64

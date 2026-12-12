@@ -10,7 +10,7 @@ import logging
 import subprocess
 import threading
 
-from app import config
+from app.core import config
 
 logger = logging.getLogger(__name__)
 

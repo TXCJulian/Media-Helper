@@ -1,0 +1,3300 @@
+{
+  "openapi": {
+    "components": {
+      "schemas": {
+        "Body_cutter_create_job_cutter_jobs_post": {
+          "properties": {
+            "base": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Base",
+              "type": "string"
+            },
+            "path": {
+              "maxLength": 500,
+              "title": "Path",
+              "type": "string"
+            },
+            "source": {
+              "default": "server",
+              "maxLength": 10,
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "title": "Body_cutter_create_job_cutter_jobs_post",
+          "type": "object"
+        },
+        "Body_cutter_cut_cutter_cut_post": {
+          "properties": {
+            "audio_tracks": {
+              "default": "[]",
+              "maxLength": 5000,
+              "title": "Audio Tracks",
+              "type": "string"
+            },
+            "base": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Base",
+              "type": "string"
+            },
+            "codec": {
+              "default": "",
+              "maxLength": 20,
+              "title": "Codec",
+              "type": "string"
+            },
+            "container": {
+              "default": "",
+              "maxLength": 20,
+              "title": "Container",
+              "type": "string"
+            },
+            "in_point": {
+              "minimum": 0.0,
+              "title": "In Point",
+              "type": "number"
+            },
+            "job_id": {
+              "maxLength": 50,
+              "title": "Job Id",
+              "type": "string"
+            },
+            "keep_quality": {
+              "default": false,
+              "title": "Keep Quality",
+              "type": "boolean"
+            },
+            "out_point": {
+              "minimum": 0.0,
+              "title": "Out Point",
+              "type": "number"
+            },
+            "output_name": {
+              "default": "",
+              "maxLength": 300,
+              "title": "Output Name",
+              "type": "string"
+            },
+            "path": {
+              "maxLength": 500,
+              "title": "Path",
+              "type": "string"
+            },
+            "source": {
+              "maxLength": 10,
+              "title": "Source",
+              "type": "string"
+            },
+            "stream_copy": {
+              "default": true,
+              "title": "Stream Copy",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "path",
+            "source",
+            "job_id",
+            "in_point",
+            "out_point"
+          ],
+          "title": "Body_cutter_cut_cutter_cut_post",
+          "type": "object"
+        },
+        "Body_rename_music_route_rename_music_post": {
+          "properties": {
+            "base": {
+              "maxLength": 200,
+              "title": "Base",
+              "type": "string"
+            },
+            "directory": {
+              "maxLength": 500,
+              "title": "Directory",
+              "type": "string"
+            },
+            "dry_run": {
+              "title": "Dry Run",
+              "type": "boolean"
+            },
+            "lyrics_action": {
+              "default": "rename",
+              "maxLength": 10,
+              "title": "Lyrics Action",
+              "type": "string"
+            }
+          },
+          "required": [
+            "directory",
+            "dry_run",
+            "base"
+          ],
+          "title": "Body_rename_music_route_rename_music_post",
+          "type": "object"
+        },
+        "Body_rename_rename_episodes_post": {
+          "properties": {
+            "assign_seq": {
+              "title": "Assign Seq",
+              "type": "boolean"
+            },
+            "base": {
+              "maxLength": 200,
+              "title": "Base",
+              "type": "string"
+            },
+            "directory": {
+              "maxLength": 500,
+              "title": "Directory",
+              "type": "string"
+            },
+            "dry_run": {
+              "title": "Dry Run",
+              "type": "boolean"
+            },
+            "lang": {
+              "maxLength": 5,
+              "title": "Lang",
+              "type": "string"
+            },
+            "season": {
+              "maximum": 100.0,
+              "minimum": 0.0,
+              "title": "Season",
+              "type": "integer"
+            },
+            "series": {
+              "maxLength": 200,
+              "title": "Series",
+              "type": "string"
+            },
+            "threshold": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Threshold",
+              "type": "number"
+            }
+          },
+          "required": [
+            "series",
+            "season",
+            "directory",
+            "dry_run",
+            "assign_seq",
+            "threshold",
+            "lang",
+            "base"
+          ],
+          "title": "Body_rename_rename_episodes_post",
+          "type": "object"
+        },
+        "Body_start_transcription_transcribe_start_post": {
+          "properties": {
+            "artist_override": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Artist Override",
+              "type": "string"
+            },
+            "base": {
+              "maxLength": 200,
+              "title": "Base",
+              "type": "string"
+            },
+            "demucs_model": {
+              "default": "htdemucs",
+              "maxLength": 50,
+              "title": "Demucs Model",
+              "type": "string"
+            },
+            "directory": {
+              "maxLength": 500,
+              "title": "Directory",
+              "type": "string"
+            },
+            "files": {
+              "default": "",
+              "maxLength": 10000,
+              "title": "Files",
+              "type": "string"
+            },
+            "language": {
+              "default": "",
+              "maxLength": 10,
+              "title": "Language",
+              "type": "string"
+            },
+            "no_correction": {
+              "default": false,
+              "title": "No Correction",
+              "type": "boolean"
+            },
+            "no_separation": {
+              "default": false,
+              "title": "No Separation",
+              "type": "boolean"
+            },
+            "output_format": {
+              "default": "lrc",
+              "maxLength": 5,
+              "title": "Output Format",
+              "type": "string"
+            },
+            "skip_existing": {
+              "default": true,
+              "title": "Skip Existing",
+              "type": "boolean"
+            },
+            "title_override": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Title Override",
+              "type": "string"
+            },
+            "whisper_model": {
+              "default": "large-v3-turbo",
+              "maxLength": 50,
+              "title": "Whisper Model",
+              "type": "string"
+            }
+          },
+          "required": [
+            "directory",
+            "base"
+          ],
+          "title": "Body_start_transcription_transcribe_start_post",
+          "type": "object"
+        },
+        "Body_upload_cookies_download_cookies_post": {
+          "properties": {
+            "file": {
+              "contentMediaType": "application/octet-stream",
+              "format": "binary",
+              "title": "File",
+              "type": "string"
+            }
+          },
+          "required": [
+            "file"
+          ],
+          "title": "Body_upload_cookies_download_cookies_post",
+          "type": "object"
+        },
+        "ConditionIn": {
+          "properties": {
+            "field": {
+              "title": "Field",
+              "type": "string"
+            },
+            "op": {
+              "title": "Op",
+              "type": "string"
+            },
+            "value": {
+              "title": "Value"
+            }
+          },
+          "required": [
+            "field",
+            "op",
+            "value"
+          ],
+          "title": "ConditionIn",
+          "type": "object"
+        },
+        "CreateDownloadRequest": {
+          "properties": {
+            "options": {
+              "additionalProperties": true,
+              "title": "Options",
+              "type": "object"
+            },
+            "urls": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 200,
+              "minItems": 1,
+              "title": "Urls",
+              "type": "array"
+            }
+          },
+          "required": [
+            "urls"
+          ],
+          "title": "CreateDownloadRequest",
+          "type": "object"
+        },
+        "HTTPValidationError": {
+          "properties": {
+            "detail": {
+              "items": {
+                "$ref": "#/components/schemas/ValidationError"
+              },
+              "title": "Detail",
+              "type": "array"
+            }
+          },
+          "title": "HTTPValidationError",
+          "type": "object"
+        },
+        "LoginRequest": {
+          "properties": {
+            "password": {
+              "title": "Password",
+              "type": "string"
+            },
+            "username": {
+              "title": "Username",
+              "type": "string"
+            }
+          },
+          "required": [
+            "username",
+            "password"
+          ],
+          "title": "LoginRequest",
+          "type": "object"
+        },
+        "PresetImport": {
+          "properties": {
+            "document": {
+              "additionalProperties": true,
+              "title": "Document",
+              "type": "object"
+            },
+            "include_names": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Include Names"
+            }
+          },
+          "required": [
+            "document"
+          ],
+          "title": "PresetImport",
+          "type": "object"
+        },
+        "PresetLeaf": {
+          "properties": {
+            "body": {
+              "additionalProperties": true,
+              "title": "Body",
+              "type": "object"
+            }
+          },
+          "required": [
+            "body"
+          ],
+          "title": "PresetLeaf",
+          "type": "object"
+        },
+        "PresetPreview": {
+          "properties": {
+            "document": {
+              "additionalProperties": true,
+              "title": "Document",
+              "type": "object"
+            }
+          },
+          "required": [
+            "document"
+          ],
+          "title": "PresetPreview",
+          "type": "object"
+        },
+        "ReprocessIn": {
+          "properties": {
+            "path": {
+              "title": "Path",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "title": "ReprocessIn",
+          "type": "object"
+        },
+        "RuleIn": {
+          "properties": {
+            "conditions": {
+              "items": {
+                "$ref": "#/components/schemas/ConditionIn"
+              },
+              "title": "Conditions",
+              "type": "array"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "target": {
+              "title": "Target",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "conditions",
+            "target"
+          ],
+          "title": "RuleIn",
+          "type": "object"
+        },
+        "RulesIn": {
+          "properties": {
+            "fallback": {
+              "title": "Fallback",
+              "type": "string"
+            },
+            "rules": {
+              "items": {
+                "$ref": "#/components/schemas/RuleIn"
+              },
+              "title": "Rules",
+              "type": "array"
+            }
+          },
+          "required": [
+            "rules",
+            "fallback"
+          ],
+          "title": "RulesIn",
+          "type": "object"
+        },
+        "TestIn": {
+          "properties": {
+            "path": {
+              "title": "Path",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "title": "TestIn",
+          "type": "object"
+        },
+        "ValidationError": {
+          "properties": {
+            "ctx": {
+              "title": "Context",
+              "type": "object"
+            },
+            "input": {
+              "title": "Input"
+            },
+            "loc": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "title": "Location",
+              "type": "array"
+            },
+            "msg": {
+              "title": "Message",
+              "type": "string"
+            },
+            "type": {
+              "title": "Error Type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "loc",
+            "msg",
+            "type"
+          ],
+          "title": "ValidationError",
+          "type": "object"
+        },
+        "WatchPathsIn": {
+          "properties": {
+            "watch_paths": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Watch Paths",
+              "type": "array"
+            }
+          },
+          "required": [
+            "watch_paths"
+          ],
+          "title": "WatchPathsIn",
+          "type": "object"
+        }
+      }
+    },
+    "info": {
+      "title": "FastAPI",
+      "version": "0.1.0"
+    },
+    "openapi": "3.1.0",
+    "paths": {
+      "/api/encoder/config": {
+        "get": {
+          "operationId": "encoder_config_api_encoder_config_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": true,
+                    "title": "Response Encoder Config Api Encoder Config Get",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Encoder Config"
+        },
+        "put": {
+          "operationId": "replace_config_api_encoder_config_put",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchPathsIn"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Replace Config"
+        }
+      },
+      "/api/encoder/directories": {
+        "get": {
+          "description": "List safe absolute directories for the watch-folder picker.",
+          "operationId": "encoder_directories_api_encoder_directories_get",
+          "parameters": [
+            {
+              "in": "query",
+              "name": "search",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Search"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": true,
+                    "title": "Response Encoder Directories Api Encoder Directories Get",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Encoder Directories"
+        }
+      },
+      "/api/encoder/events": {
+        "get": {
+          "operationId": "events_api_encoder_events_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Events"
+        }
+      },
+      "/api/encoder/files": {
+        "get": {
+          "description": "List video files below a configured directory for the test picker.",
+          "operationId": "encoder_files_api_encoder_files_get",
+          "parameters": [
+            {
+              "in": "query",
+              "name": "directory",
+              "required": true,
+              "schema": {
+                "maxLength": 1000,
+                "title": "Directory",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "search",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Search"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": true,
+                    "title": "Response Encoder Files Api Encoder Files Get",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Encoder Files"
+        }
+      },
+      "/api/encoder/health": {
+        "get": {
+          "operationId": "encoder_health_api_encoder_health_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": true,
+                    "title": "Response Encoder Health Api Encoder Health Get",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Encoder Health"
+        }
+      },
+      "/api/encoder/jobs": {
+        "get": {
+          "operationId": "list_jobs_api_encoder_jobs_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "items": {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    "title": "Response List Jobs Api Encoder Jobs Get",
+                    "type": "array"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "List Jobs"
+        }
+      },
+      "/api/encoder/jobs/{job_id}": {
+        "delete": {
+          "operationId": "delete_job_api_encoder_jobs__job_id__delete",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "job_id",
+              "required": true,
+              "schema": {
+                "title": "Job Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "204": {
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Delete Job"
+        }
+      },
+      "/api/encoder/jobs/{job_id}/approve": {
+        "post": {
+          "operationId": "approve_job_api_encoder_jobs__job_id__approve_post",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "job_id",
+              "required": true,
+              "schema": {
+                "title": "Job Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Approve Job"
+        }
+      },
+      "/api/encoder/jobs/{job_id}/reprocess": {
+        "post": {
+          "description": "Re-evaluate a job's source while retaining its prior row as history.",
+          "operationId": "reprocess_job_api_encoder_jobs__job_id__reprocess_post",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "job_id",
+              "required": true,
+              "schema": {
+                "title": "Job Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Reprocess Job"
+        }
+      },
+      "/api/encoder/presets": {
+        "get": {
+          "operationId": "list_presets_api_encoder_presets_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "items": {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    "title": "Response List Presets Api Encoder Presets Get",
+                    "type": "array"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "List Presets"
+        },
+        "post": {
+          "operationId": "import_presets_api_encoder_presets_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetImport"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Import Presets"
+        }
+      },
+      "/api/encoder/presets/preview": {
+        "post": {
+          "description": "Report which document leaves the connected encoder can import.",
+          "operationId": "preview_presets_api_encoder_presets_preview_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetPreview"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Preview Presets"
+        }
+      },
+      "/api/encoder/presets/{name}": {
+        "delete": {
+          "operationId": "delete_preset_api_encoder_presets__name__delete",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "name",
+              "required": true,
+              "schema": {
+                "title": "Name",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "204": {
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Delete Preset"
+        },
+        "get": {
+          "operationId": "get_preset_api_encoder_presets__name__get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "name",
+              "required": true,
+              "schema": {
+                "title": "Name",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Get Preset"
+        },
+        "put": {
+          "operationId": "replace_preset_api_encoder_presets__name__put",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "name",
+              "required": true,
+              "schema": {
+                "title": "Name",
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetLeaf"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Replace Preset"
+        }
+      },
+      "/api/encoder/reprocess": {
+        "post": {
+          "description": "Immediately re-evaluate a source path with the current rules.",
+          "operationId": "reprocess_api_encoder_reprocess_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReprocessIn"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Reprocess"
+        }
+      },
+      "/api/encoder/reprocess-all": {
+        "delete": {
+          "description": "Stop an in-flight background bulk re-evaluation pass.",
+          "operationId": "stop_reprocess_all_api_encoder_reprocess_all_delete",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Stop Reprocess All"
+        },
+        "post": {
+          "description": "Start one background pass that re-evaluates every configured source.",
+          "operationId": "reprocess_all_api_encoder_reprocess_all_post",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Reprocess All"
+        }
+      },
+      "/api/encoder/reprocess-all/status": {
+        "get": {
+          "description": "Recover bulk progress after an SSE disconnect or missed terminal event.",
+          "operationId": "reprocess_all_status_api_encoder_reprocess_all_status_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": true,
+                    "title": "Response Reprocess All Status Api Encoder Reprocess All Status Get",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Reprocess All Status"
+        }
+      },
+      "/api/encoder/rules": {
+        "get": {
+          "operationId": "list_rules_api_encoder_rules_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": true,
+                    "title": "Response List Rules Api Encoder Rules Get",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "List Rules"
+        },
+        "put": {
+          "operationId": "replace_rules_api_encoder_rules_put",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulesIn"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Replace Rules"
+        }
+      },
+      "/api/encoder/test": {
+        "post": {
+          "description": "Probe a candidate file against the stored rules, without encoding it.\n\nUnauthenticated by default (auth is off unless AUTH_USERNAME/PASSWORD are\nset) and ffprobe resolves protocols, not just paths -- so without this\ncontainment check this endpoint would let any caller who can reach the\nAPI make the server issue outbound requests (`{\"path\":\n\"http://internal-host/...\"}` ) or use the probe-failure message as a\nfile-existence/permission oracle for arbitrary paths on the container.\nRequiring the resolved path to be a real file under a configured watch\nroot closes both.",
+          "operationId": "test_against_file_api_encoder_test_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestIn"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Test Against File"
+        }
+      },
+      "/auth/login": {
+        "post": {
+          "operationId": "auth_login_auth_login_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginRequest"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Auth Login"
+        }
+      },
+      "/auth/logout": {
+        "post": {
+          "operationId": "auth_logout_auth_logout_post",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Auth Logout"
+        }
+      },
+      "/auth/status": {
+        "get": {
+          "operationId": "auth_status_auth_status_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Auth Status"
+        }
+      },
+      "/config": {
+        "get": {
+          "operationId": "get_config_config_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Get Config"
+        }
+      },
+      "/cutter/cut": {
+        "post": {
+          "operationId": "cutter_cut_cutter_cut_post",
+          "requestBody": {
+            "content": {
+              "application/x-www-form-urlencoded": {
+                "schema": {
+                  "$ref": "#/components/schemas/Body_cutter_cut_cutter_cut_post"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Cutter Cut"
+        }
+      },
+      "/cutter/files": {
+        "get": {
+          "operationId": "list_cutter_files_cutter_files_get",
+          "parameters": [
+            {
+              "in": "query",
+              "name": "directory",
+              "required": true,
+              "schema": {
+                "maxLength": 500,
+                "title": "Directory",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "base",
+              "required": true,
+              "schema": {
+                "maxLength": 200,
+                "title": "Base",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "List Cutter Files"
+        }
+      },
+      "/cutter/jobs": {
+        "get": {
+          "description": "List all active jobs.",
+          "operationId": "cutter_list_jobs_cutter_jobs_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Cutter List Jobs"
+        },
+        "post": {
+          "description": "Create a job for a server-side file (no file copy, metadata only).",
+          "operationId": "cutter_create_job_cutter_jobs_post",
+          "requestBody": {
+            "content": {
+              "application/x-www-form-urlencoded": {
+                "schema": {
+                  "$ref": "#/components/schemas/Body_cutter_create_job_cutter_jobs_post"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Cutter Create Job"
+        }
+      },
+      "/cutter/jobs/{job_id}": {
+        "delete": {
+          "description": "Delete a job and all its files.",
+          "operationId": "cutter_delete_job_cutter_jobs__job_id__delete",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "job_id",
+              "required": true,
+              "schema": {
+                "title": "Job Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Cutter Delete Job"
+        },
+        "get": {
+          "description": "Get single job details.",
+          "operationId": "cutter_get_job_cutter_jobs__job_id__get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "job_id",
+              "required": true,
+              "schema": {
+                "title": "Job Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Cutter Get Job"
+        }
+      },
+      "/cutter/jobs/{job_id}/download/{filename}": {
+        "get": {
+          "description": "Download an output file from a job.",
+          "operationId": "cutter_download_cutter_jobs__job_id__download__filename__get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "job_id",
+              "required": true,
+              "schema": {
+                "title": "Job Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "path",
+              "name": "filename",
+              "required": true,
+              "schema": {
+                "title": "Filename",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Cutter Download"
+        }
+      },
+      "/cutter/jobs/{job_id}/save/{filename}": {
+        "post": {
+          "description": "Copy an output file back to the original file's directory (server sources only).",
+          "operationId": "cutter_save_to_source_cutter_jobs__job_id__save__filename__post",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "job_id",
+              "required": true,
+              "schema": {
+                "title": "Job Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "path",
+              "name": "filename",
+              "required": true,
+              "schema": {
+                "title": "Filename",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Cutter Save To Source"
+        }
+      },
+      "/cutter/preview-status/{file_id}": {
+        "get": {
+          "operationId": "cutter_preview_status_cutter_preview_status__file_id__get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "file_id",
+              "required": true,
+              "schema": {
+                "title": "File Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "audio_transcode_stream",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Audio Transcode Stream"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Cutter Preview Status"
+        }
+      },
+      "/cutter/probe": {
+        "get": {
+          "operationId": "cutter_probe_cutter_probe_get",
+          "parameters": [
+            {
+              "in": "query",
+              "name": "path",
+              "required": true,
+              "schema": {
+                "maxLength": 500,
+                "title": "Path",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "source",
+              "required": true,
+              "schema": {
+                "maxLength": 10,
+                "title": "Source",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "job_id",
+              "required": false,
+              "schema": {
+                "default": "",
+                "maxLength": 50,
+                "title": "Job Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "base",
+              "required": false,
+              "schema": {
+                "default": "",
+                "maxLength": 200,
+                "title": "Base",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Cutter Probe"
+        }
+      },
+      "/cutter/status": {
+        "get": {
+          "description": "Report the ffmpeg build backing the cutter (mirrors /download/status).",
+          "operationId": "cutter_status_cutter_status_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": true,
+                    "title": "Response Cutter Status Cutter Status Get",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Cutter Status"
+        }
+      },
+      "/cutter/stream/{file_id}": {
+        "get": {
+          "operationId": "cutter_stream_cutter_stream__file_id__get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "file_id",
+              "required": true,
+              "schema": {
+                "title": "File Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "audio_stream",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Audio Stream"
+              }
+            },
+            {
+              "in": "query",
+              "name": "transcode",
+              "required": false,
+              "schema": {
+                "default": false,
+                "title": "Transcode",
+                "type": "boolean"
+              }
+            },
+            {
+              "in": "query",
+              "name": "audio_only",
+              "required": false,
+              "schema": {
+                "default": false,
+                "title": "Audio Only",
+                "type": "boolean"
+              }
+            },
+            {
+              "in": "query",
+              "name": "transcode_audio_only",
+              "required": false,
+              "schema": {
+                "default": false,
+                "title": "Transcode Audio Only",
+                "type": "boolean"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Cutter Stream"
+        }
+      },
+      "/cutter/thumbnails": {
+        "get": {
+          "operationId": "cutter_thumbnails_cutter_thumbnails_get",
+          "parameters": [
+            {
+              "in": "query",
+              "name": "path",
+              "required": true,
+              "schema": {
+                "maxLength": 500,
+                "title": "Path",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "source",
+              "required": true,
+              "schema": {
+                "maxLength": 10,
+                "title": "Source",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "count",
+              "required": false,
+              "schema": {
+                "default": 30,
+                "maximum": 50,
+                "minimum": 5,
+                "title": "Count",
+                "type": "integer"
+              }
+            },
+            {
+              "in": "query",
+              "name": "job_id",
+              "required": false,
+              "schema": {
+                "default": "",
+                "maxLength": 50,
+                "title": "Job Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "base",
+              "required": false,
+              "schema": {
+                "default": "",
+                "maxLength": 200,
+                "title": "Base",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Cutter Thumbnails"
+        }
+      },
+      "/cutter/upload": {
+        "post": {
+          "operationId": "cutter_upload_cutter_upload_post",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Cutter Upload"
+        }
+      },
+      "/cutter/waveform": {
+        "get": {
+          "operationId": "cutter_waveform_cutter_waveform_get",
+          "parameters": [
+            {
+              "in": "query",
+              "name": "path",
+              "required": true,
+              "schema": {
+                "maxLength": 500,
+                "title": "Path",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "source",
+              "required": true,
+              "schema": {
+                "maxLength": 10,
+                "title": "Source",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "peaks",
+              "required": false,
+              "schema": {
+                "default": 2000,
+                "maximum": 10000,
+                "minimum": 100,
+                "title": "Peaks",
+                "type": "integer"
+              }
+            },
+            {
+              "in": "query",
+              "name": "job_id",
+              "required": false,
+              "schema": {
+                "default": "",
+                "maxLength": 50,
+                "title": "Job Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "base",
+              "required": false,
+              "schema": {
+                "default": "",
+                "maxLength": 200,
+                "title": "Base",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Cutter Waveform"
+        }
+      },
+      "/directories/download": {
+        "get": {
+          "operationId": "list_download_directories_directories_download_get",
+          "parameters": [
+            {
+              "description": "Text filter",
+              "in": "query",
+              "name": "search",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Text filter",
+                "title": "Search"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "List Download Directories"
+        }
+      },
+      "/directories/media": {
+        "get": {
+          "operationId": "list_media_directories_directories_media_get",
+          "parameters": [
+            {
+              "description": "Text filter",
+              "in": "query",
+              "name": "search",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Text filter",
+                "title": "Search"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "List Media Directories"
+        }
+      },
+      "/directories/music": {
+        "get": {
+          "operationId": "list_music_directories_directories_music_get",
+          "parameters": [
+            {
+              "description": "Artist filter",
+              "in": "query",
+              "name": "artist",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Artist filter",
+                "title": "Artist"
+              }
+            },
+            {
+              "description": "Album filter",
+              "in": "query",
+              "name": "album",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Album filter",
+                "title": "Album"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "List Music Directories"
+        }
+      },
+      "/directories/refresh": {
+        "post": {
+          "operationId": "refresh_directories_directories_refresh_post",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Refresh Directories"
+        }
+      },
+      "/directories/tvshows": {
+        "get": {
+          "operationId": "list_directories_directories_tvshows_get",
+          "parameters": [
+            {
+              "description": "Series filter",
+              "in": "query",
+              "name": "series",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Series filter",
+                "title": "Series"
+              }
+            },
+            {
+              "description": "Season number",
+              "in": "query",
+              "name": "season",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "maximum": 100,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Season number",
+                "title": "Season"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "List Directories"
+        }
+      },
+      "/download": {
+        "post": {
+          "operationId": "create_downloads_download_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateDownloadRequest"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "title": "Response Create Downloads Download Post",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Create Downloads"
+        }
+      },
+      "/download/cookies": {
+        "delete": {
+          "operationId": "delete_cookies_download_cookies_delete",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "title": "Response Delete Cookies Download Cookies Delete",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Delete Cookies"
+        },
+        "post": {
+          "operationId": "upload_cookies_download_cookies_post",
+          "requestBody": {
+            "content": {
+              "multipart/form-data": {
+                "schema": {
+                  "$ref": "#/components/schemas/Body_upload_cookies_download_cookies_post"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "title": "Response Upload Cookies Download Cookies Post",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Upload Cookies"
+        }
+      },
+      "/download/events": {
+        "get": {
+          "description": "Snapshot on connect, then deltas, for as long as the client stays.\n\nDeliberately `async def` over an async generator. The panel holds one of\nthese open per browser tab indefinitely, so a sync generator would pin an\nAnyIO worker thread for the lifetime of the tab; past AnyIO's 40-thread\ndefault that starves every other `def` endpoint in the application, not\njust the downloader.\n\n`EventBroadcaster` stays synchronous and thread-safe on purpose - worker\nthreads publish into it from `on_change` while holding the non-reentrant\n`DownloadQueue._lock`, so it must never become awaitable. The bridge to\nasyncio belongs here: poll the subscription without blocking, and yield\nthe event loop between polls.",
+          "operationId": "download_events_download_events_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Download Events"
+        }
+      },
+      "/download/jobs": {
+        "get": {
+          "operationId": "list_download_jobs_download_jobs_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": {
+                      "items": {
+                        "additionalProperties": true,
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "title": "Response List Download Jobs Download Jobs Get",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "List Download Jobs"
+        }
+      },
+      "/download/jobs/{job_id}": {
+        "delete": {
+          "operationId": "delete_download_job_download_jobs__job_id__delete",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "job_id",
+              "required": true,
+              "schema": {
+                "title": "Job Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "title": "Response Delete Download Job Download Jobs  Job Id  Delete",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Delete Download Job"
+        },
+        "get": {
+          "operationId": "get_download_job_download_jobs__job_id__get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "job_id",
+              "required": true,
+              "schema": {
+                "title": "Job Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": true,
+                    "title": "Response Get Download Job Download Jobs  Job Id  Get",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Get Download Job"
+        }
+      },
+      "/download/jobs/{job_id}/cancel": {
+        "post": {
+          "operationId": "cancel_download_job_download_jobs__job_id__cancel_post",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "job_id",
+              "required": true,
+              "schema": {
+                "title": "Job Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "title": "Response Cancel Download Job Download Jobs  Job Id  Cancel Post",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Cancel Download Job"
+        }
+      },
+      "/download/jobs/{job_id}/items/{index}/file": {
+        "get": {
+          "operationId": "download_item_file_download_jobs__job_id__items__index__file_get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "job_id",
+              "required": true,
+              "schema": {
+                "title": "Job Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "path",
+              "name": "index",
+              "required": true,
+              "schema": {
+                "title": "Index",
+                "type": "integer"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Download Item File"
+        }
+      },
+      "/download/jobs/{job_id}/start": {
+        "post": {
+          "operationId": "start_download_job_download_jobs__job_id__start_post",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "job_id",
+              "required": true,
+              "schema": {
+                "title": "Job Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "title": "Response Start Download Job Download Jobs  Job Id  Start Post",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Start Download Job"
+        }
+      },
+      "/download/status": {
+        "get": {
+          "operationId": "download_status_download_status_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": true,
+                    "title": "Response Download Status Download Status Get",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Download Status"
+        }
+      },
+      "/health": {
+        "get": {
+          "operationId": "health_health_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Health"
+        }
+      },
+      "/rename/episodes": {
+        "post": {
+          "operationId": "rename_rename_episodes_post",
+          "requestBody": {
+            "content": {
+              "application/x-www-form-urlencoded": {
+                "schema": {
+                  "$ref": "#/components/schemas/Body_rename_rename_episodes_post"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Rename"
+        }
+      },
+      "/rename/music": {
+        "post": {
+          "operationId": "rename_music_route_rename_music_post",
+          "requestBody": {
+            "content": {
+              "application/x-www-form-urlencoded": {
+                "schema": {
+                  "$ref": "#/components/schemas/Body_rename_music_route_rename_music_post"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Rename Music Route"
+        }
+      },
+      "/transcribe/files": {
+        "get": {
+          "operationId": "list_transcribable_files_transcribe_files_get",
+          "parameters": [
+            {
+              "in": "query",
+              "name": "directory",
+              "required": true,
+              "schema": {
+                "maxLength": 500,
+                "title": "Directory",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "base",
+              "required": true,
+              "schema": {
+                "maxLength": 200,
+                "title": "Base",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "List Transcribable Files"
+        }
+      },
+      "/transcribe/health": {
+        "get": {
+          "operationId": "transcriber_health_transcribe_health_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Transcriber Health"
+        }
+      },
+      "/transcribe/start": {
+        "post": {
+          "operationId": "start_transcription_transcribe_start_post",
+          "requestBody": {
+            "content": {
+              "application/x-www-form-urlencoded": {
+                "schema": {
+                  "$ref": "#/components/schemas/Body_start_transcription_transcribe_start_post"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Start Transcription"
+        }
+      }
+    }
+  },
+  "routes": [
+    [
+      "/api/encoder/config",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/api/encoder/config",
+      [
+        "PUT"
+      ]
+    ],
+    [
+      "/api/encoder/directories",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/api/encoder/events",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/api/encoder/files",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/api/encoder/health",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/api/encoder/jobs",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/api/encoder/jobs/{job_id}",
+      [
+        "DELETE"
+      ]
+    ],
+    [
+      "/api/encoder/jobs/{job_id}/approve",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/api/encoder/jobs/{job_id}/reprocess",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/api/encoder/presets",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/api/encoder/presets",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/api/encoder/presets/preview",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/api/encoder/presets/{name}",
+      [
+        "DELETE"
+      ]
+    ],
+    [
+      "/api/encoder/presets/{name}",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/api/encoder/presets/{name}",
+      [
+        "PUT"
+      ]
+    ],
+    [
+      "/api/encoder/reprocess",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/api/encoder/reprocess-all",
+      [
+        "DELETE"
+      ]
+    ],
+    [
+      "/api/encoder/reprocess-all",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/api/encoder/reprocess-all/status",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/api/encoder/rules",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/api/encoder/rules",
+      [
+        "PUT"
+      ]
+    ],
+    [
+      "/api/encoder/test",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/auth/login",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/auth/logout",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/auth/status",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/config",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/cutter/cut",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/cutter/files",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/cutter/jobs",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/cutter/jobs",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/cutter/jobs/{job_id}",
+      [
+        "DELETE"
+      ]
+    ],
+    [
+      "/cutter/jobs/{job_id}",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/cutter/jobs/{job_id}/download/{filename}",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/cutter/jobs/{job_id}/save/{filename}",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/cutter/preview-status/{file_id}",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/cutter/probe",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/cutter/status",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/cutter/stream/{file_id}",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/cutter/thumbnails",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/cutter/upload",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/cutter/waveform",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/directories/download",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/directories/media",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/directories/music",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/directories/refresh",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/directories/tvshows",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/docs",
+      [
+        "GET",
+        "HEAD"
+      ]
+    ],
+    [
+      "/docs/oauth2-redirect",
+      [
+        "GET",
+        "HEAD"
+      ]
+    ],
+    [
+      "/download",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/download/cookies",
+      [
+        "DELETE"
+      ]
+    ],
+    [
+      "/download/cookies",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/download/events",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/download/jobs",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/download/jobs/{job_id}",
+      [
+        "DELETE"
+      ]
+    ],
+    [
+      "/download/jobs/{job_id}",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/download/jobs/{job_id}/cancel",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/download/jobs/{job_id}/items/{index}/file",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/download/jobs/{job_id}/start",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/download/status",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/health",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/openapi.json",
+      [
+        "GET",
+        "HEAD"
+      ]
+    ],
+    [
+      "/redoc",
+      [
+        "GET",
+        "HEAD"
+      ]
+    ],
+    [
+      "/rename/episodes",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/rename/music",
+      [
+        "POST"
+      ]
+    ],
+    [
+      "/transcribe/files",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/transcribe/health",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/transcribe/start",
+      [
+        "POST"
+      ]
+    ]
+  ]
+}
