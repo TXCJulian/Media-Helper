@@ -130,7 +130,6 @@ class TestDirectoryEndpoints:
         assert "base" in dirs[0]
 
     def test_download_directories_available_for_download_feature(self, client, monkeypatch):
-        import app.main as main_mod
         import app.directories.routes as dir_routes
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"download"})
@@ -152,7 +151,6 @@ class TestDirectoryEndpoints:
         ]
 
     def test_download_directory_search_filters_paths(self, client, monkeypatch):
-        import app.main as main_mod
         import app.directories.routes as dir_routes
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"download"})
@@ -171,14 +169,11 @@ class TestDirectoryEndpoints:
         assert response.json()["directories"] == [{"path": "Music", "base": "media"}]
 
     def test_cutter_directory_endpoint_is_not_enabled_by_download_alone(self, client, monkeypatch):
-        import app.main as main_mod
-
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"download"})
 
         assert client.get("/directories/media").status_code == 404
 
     def test_cutter_directory_endpoint_uses_cutter_cache_and_filters(self, client, monkeypatch):
-        import app.main as main_mod
         import app.directories.routes as dir_routes
 
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"cutter"})
@@ -263,8 +258,6 @@ class TestPathTraversal:
     def test_transcribe_files_path_traversal(self, client, base_label, monkeypatch):
         # 'lyrics' is off in the default feature set, so require_feature() would
         # short-circuit with a 404 and the traversal check would never run.
-        import app.main as main_mod
-
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"lyrics"})
 
         resp = client.get("/transcribe/files", params={
@@ -1106,8 +1099,6 @@ class TestCutterStatusEndpoint:
         assert len(calls) == 1
 
     def test_absent_when_cutter_feature_disabled(self, client, monkeypatch):
-        import app.cutter.routes as cutter_routes_mod
-
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes"})
 
         resp = client.get("/cutter/status")
