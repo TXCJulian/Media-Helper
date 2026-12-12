@@ -35,6 +35,8 @@ def auth_client(tmp_media_dir):
         importlib.reload(dir_watcher_mod)
         import app.directories.routes as dir_routes_mod
         importlib.reload(dir_routes_mod)
+        import app.rename.routes as rename_routes_mod
+        importlib.reload(rename_routes_mod)
         import app.main as main_mod
         importlib.reload(main_mod)
 
@@ -65,6 +67,8 @@ def noauth_client(tmp_media_dir):
         importlib.reload(dir_watcher_mod)
         import app.directories.routes as dir_routes_mod
         importlib.reload(dir_routes_mod)
+        import app.rename.routes as rename_routes_mod
+        importlib.reload(rename_routes_mod)
         import app.main as main_mod
         importlib.reload(main_mod)
 

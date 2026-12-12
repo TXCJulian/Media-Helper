@@ -4,18 +4,8 @@ import time
 from collections.abc import Callable
 from typing import Generic, TypeVar
 
-from app.core.config import (
-    BASE_PATH_LABELS,
-    BASE_PATHS,
-    MUSIC_FOLDER_NAME,
-    TVSHOW_FOLDER_NAME,
-    VALID_CUTTER_EXT,
-    VALID_MUSIC_EXT,
-    VALID_VIDEO_EXT,
-)
+from app.core import config
 
-# Reverse map: full path -> label
-_path_to_label: dict[str, str] = {v: k for k, v in BASE_PATH_LABELS.items()}
 T = TypeVar("T")
 DIRECTORY_CACHE_TTL_SECONDS = 15.0
 
@@ -89,16 +79,18 @@ def get_dirs(base: str, extensions: set[str] | None) -> list[str]:
 
 
 def _label_for(base_path: str) -> str:
-    return _path_to_label.get(base_path, os.path.basename(base_path))
+    # Reverse map (full path -> label), built per call so it follows config.
+    path_to_label = {v: k for k, v in config.BASE_PATH_LABELS.items()}
+    return path_to_label.get(base_path, os.path.basename(base_path))
 
 
 def get_tvshow_dirs() -> list[dict[str, str]]:
     """Scan all base paths for TV show directories."""
     results: list[dict[str, str]] = []
-    for base_path in BASE_PATHS:
+    for base_path in config.BASE_PATHS:
         label = _label_for(base_path)
-        tvshow_base = os.path.join(base_path, TVSHOW_FOLDER_NAME)
-        for rel_path in get_dirs(tvshow_base, VALID_VIDEO_EXT):
+        tvshow_base = os.path.join(base_path, config.TVSHOW_FOLDER_NAME)
+        for rel_path in get_dirs(tvshow_base, config.VALID_VIDEO_EXT):
             results.append({"path": rel_path, "base": label})
     return sorted(results, key=lambda d: d["path"])
 
@@ -106,10 +98,10 @@ def get_tvshow_dirs() -> list[dict[str, str]]:
 def get_music_dirs() -> list[dict[str, str]]:
     """Scan all base paths for music directories."""
     results: list[dict[str, str]] = []
-    for base_path in BASE_PATHS:
+    for base_path in config.BASE_PATHS:
         label = _label_for(base_path)
-        music_base = os.path.join(base_path, MUSIC_FOLDER_NAME)
-        for rel_path in get_dirs(music_base, VALID_MUSIC_EXT):
+        music_base = os.path.join(base_path, config.MUSIC_FOLDER_NAME)
+        for rel_path in get_dirs(music_base, config.VALID_MUSIC_EXT):
             results.append({"path": rel_path, "base": label})
     return sorted(results, key=lambda d: d["path"])
 
@@ -117,9 +109,9 @@ def get_music_dirs() -> list[dict[str, str]]:
 def get_cutter_dirs() -> list[dict[str, str]]:
     """Scan all base paths entirely for directories with media files."""
     results: list[dict[str, str]] = []
-    for base_path in BASE_PATHS:
+    for base_path in config.BASE_PATHS:
         label = _label_for(base_path)
-        for rel_path in get_dirs(base_path, VALID_CUTTER_EXT):
+        for rel_path in get_dirs(base_path, config.VALID_CUTTER_EXT):
             results.append({"path": rel_path, "base": label})
     return sorted(results, key=lambda d: d["path"])
 
@@ -127,7 +119,7 @@ def get_cutter_dirs() -> list[dict[str, str]]:
 def get_download_dirs() -> list[dict[str, str]]:
     """List every selectable destination directory below all media roots."""
     results: list[dict[str, str]] = []
-    for base_path in BASE_PATHS:
+    for base_path in config.BASE_PATHS:
         label = _label_for(base_path)
         for rel_path in get_dirs(base_path, None):
             results.append({"path": rel_path, "base": label})

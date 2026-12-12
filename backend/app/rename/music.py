@@ -14,7 +14,7 @@ from mutagen.oggopus import OggOpus
 from mutagen.oggvorbis import OggVorbis
 from mutagen.wave import WAVE
 
-from app.core.config import VALID_MUSIC_EXT
+from app.core import config
 from app.core.fs_utils import collision_safe_path, flush_directory
 from app.directories.scanner import has_valid_files
 
@@ -220,8 +220,8 @@ def rename_music(
         error = f"Directory not found: {directory}"
         return logs, error
 
-    if not has_valid_files(directory, VALID_MUSIC_EXT):
-        error = f"No valid music files found (Extensions: {VALID_MUSIC_EXT})"
+    if not has_valid_files(directory, config.VALID_MUSIC_EXT):
+        error = f"No valid music files found (Extensions: {config.VALID_MUSIC_EXT})"
         return logs, error
 
     renamed_count = 0
@@ -230,7 +230,7 @@ def rename_music(
     skipped_count = 0
 
     for filename in os.listdir(directory):
-        if not any(filename.lower().endswith(ext.lower()) for ext in VALID_MUSIC_EXT):
+        if not any(filename.lower().endswith(ext.lower()) for ext in config.VALID_MUSIC_EXT):
             continue
 
         filepath = os.path.join(directory, filename)

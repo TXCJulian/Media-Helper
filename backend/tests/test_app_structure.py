@@ -29,6 +29,7 @@ RELOAD_CHAIN = [
     "app.directories.scanner",
     "app.directories.watcher",
     "app.directories.routes",
+    "app.rename.routes",
     "app.downloader.ydl",
     "app.downloader.routes",
     "app.encoder.routes",

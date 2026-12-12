@@ -7,8 +7,7 @@ from difflib import SequenceMatcher
 
 import requests
 
-from app.core.config import TMDB_API_KEY as API_KEY
-from app.core.config import VALID_VIDEO_EXT
+from app.core import config
 from app.core.fs_utils import collision_safe_path, flush_directory
 
 logger = logging.getLogger(__name__)
@@ -28,7 +27,7 @@ def de_translit(s: str) -> str:
 
 def normalize_string(s: str) -> str:
     base, ext = os.path.splitext(s)
-    if ext.lower() in VALID_VIDEO_EXT:
+    if ext.lower() in config.VALID_VIDEO_EXT:
         s = base
     s = re.sub(r"(?i)s\d{1,2}e\d{1,2}", " ", s)
     s = strip_accents(s)
@@ -82,7 +81,7 @@ def is_pattern_only(filename: str) -> bool:
 
 
 def tmdb_search_show(series_name: str, language: str) -> int:
-    url = f"https://api.themoviedb.org/3/search/tv?api_key={API_KEY}&query={urllib.parse.quote(series_name)}&language={language}"
+    url = f"https://api.themoviedb.org/3/search/tv?api_key={config.TMDB_API_KEY}&query={urllib.parse.quote(series_name)}&language={language}"
     r = requests.get(url, timeout=30)
     r.raise_for_status()
     data = r.json()
@@ -92,14 +91,14 @@ def tmdb_search_show(series_name: str, language: str) -> int:
 
 
 def tmdb_get_season(show_id: int, season: int, language: str) -> list[dict]:
-    url = f"https://api.themoviedb.org/3/tv/{show_id}/season/{season}?api_key={API_KEY}&language={language}"
+    url = f"https://api.themoviedb.org/3/tv/{show_id}/season/{season}?api_key={config.TMDB_API_KEY}&language={language}"
     r = requests.get(url, timeout=30)
     r.raise_for_status()
     data = r.json()
     episodes = data.get("episodes", [])
     # Fallback auf Englisch, wenn Titel fehlen
     if any(not (ep.get("name") or "").strip() for ep in episodes):
-        url_en = f"https://api.themoviedb.org/3/tv/{show_id}/season/{season}?api_key={API_KEY}&language=en"
+        url_en = f"https://api.themoviedb.org/3/tv/{show_id}/season/{season}?api_key={config.TMDB_API_KEY}&language=en"
         r2 = requests.get(url_en, timeout=30)
         r2.raise_for_status()
         data_en = r2.json()
@@ -133,7 +132,7 @@ def rename_episodes(
 
     logs: list[str] = []
 
-    if not API_KEY or API_KEY.startswith("DEIN_"):
+    if not config.TMDB_API_KEY or config.TMDB_API_KEY.startswith("DEIN_"):
         return logs, "Please set the TMDB API_KEY in the script."
     if not os.path.isdir(directory):
         return logs, f"Directory not found: {directory}"
@@ -163,7 +162,7 @@ def rename_episodes(
     files = [
         f
         for f in os.listdir(directory)
-        if os.path.splitext(f)[1].lower() in VALID_VIDEO_EXT
+        if os.path.splitext(f)[1].lower() in config.VALID_VIDEO_EXT
     ]
     files.sort()
 

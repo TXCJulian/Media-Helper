@@ -1319,7 +1319,7 @@ class TestRenameMusicLyricsAction:
         assert "Invalid lyrics action" in resp.json()["detail"]
 
     def test_action_is_forwarded(self, client, tmp_media_dir, base_label, monkeypatch):
-        import app.main as main_mod
+        import app.rename.routes as main_mod
 
         album = tmp_media_dir / "Music" / "ABBA"
         album.mkdir(parents=True)
@@ -1341,7 +1341,7 @@ class TestRenameMusicLyricsAction:
         assert seen["lyrics_action"] == "delete"
 
     def test_defaults_to_rename(self, client, tmp_media_dir, base_label, monkeypatch):
-        import app.main as main_mod
+        import app.rename.routes as main_mod
 
         album = tmp_media_dir / "Music" / "ABBA"
         album.mkdir(parents=True)

@@ -1,6 +1,6 @@
 """Tests for episode renaming logic."""
 import pytest
-from app.rename_episodes import normalize_string, strip_accents, de_translit, best_match, clean_filename
+from app.rename.episodes import normalize_string, strip_accents, de_translit, best_match, clean_filename
 
 
 class TestNormalizeString:
@@ -86,7 +86,7 @@ class TestCleanFilename:
         assert clean_filename("  name  ") == "name"
 
 
-from app.rename_episodes import extract_episode_number
+from app.rename.episodes import extract_episode_number
 
 
 class TestExtractEpisodeNumber:
@@ -125,7 +125,7 @@ class TestExtractEpisodeNumber:
         assert extract_episode_number("Episode 5 Title.mkv") is None
 
 
-from app.rename_episodes import is_pattern_only
+from app.rename.episodes import is_pattern_only
 
 
 class TestIsPatternOnly:
@@ -166,12 +166,12 @@ MOCK_SEASON_EPISODES = [
 class TestRenameEpisodesPatternFallback:
     """Integration tests for the SxxExx pattern fallback matching."""
 
-    @patch("app.rename_episodes.tmdb_get_season", return_value=MOCK_SEASON_EPISODES)
-    @patch("app.rename_episodes.tmdb_search_show", return_value=12345)
+    @patch("app.rename.episodes.tmdb_get_season", return_value=MOCK_SEASON_EPISODES)
+    @patch("app.rename.episodes.tmdb_search_show", return_value=12345)
     def test_pattern_only_files_match_by_number(
         self, mock_search, mock_season, tmp_tvshow_pattern_dir
     ):
-        from app.rename_episodes import rename_episodes
+        from app.rename.episodes import rename_episodes
 
         logs, error = rename_episodes(
             series="PatternShow",
@@ -187,12 +187,12 @@ class TestRenameEpisodesPatternFallback:
         pattern_matches = [l for l in logs if "pattern" in l.lower()]
         assert len(pattern_matches) >= 1
 
-    @patch("app.rename_episodes.tmdb_get_season", return_value=MOCK_SEASON_EPISODES)
-    @patch("app.rename_episodes.tmdb_search_show", return_value=12345)
+    @patch("app.rename.episodes.tmdb_get_season", return_value=MOCK_SEASON_EPISODES)
+    @patch("app.rename.episodes.tmdb_search_show", return_value=12345)
     def test_mixed_files_fuzzy_first_then_fallback(
         self, mock_search, mock_season, tmp_tvshow_mixed_dir
     ):
-        from app.rename_episodes import rename_episodes
+        from app.rename.episodes import rename_episodes
 
         logs, error = rename_episodes(
             series="MixedShow",
@@ -205,12 +205,12 @@ class TestRenameEpisodesPatternFallback:
         skips = [l for l in logs if "[ SKIP ]" in l]
         assert len(skips) == 0
 
-    @patch("app.rename_episodes.tmdb_get_season", return_value=MOCK_SEASON_EPISODES)
-    @patch("app.rename_episodes.tmdb_search_show", return_value=12345)
+    @patch("app.rename.episodes.tmdb_get_season", return_value=MOCK_SEASON_EPISODES)
+    @patch("app.rename.episodes.tmdb_search_show", return_value=12345)
     def test_pattern_only_nonexistent_episode_skipped(
         self, mock_search, mock_season, tmp_media_dir
     ):
-        from app.rename_episodes import rename_episodes
+        from app.rename.episodes import rename_episodes
 
         show_dir = tmp_media_dir / "TV Shows" / "SkipShow" / "Season 01"
         show_dir.mkdir(parents=True)
