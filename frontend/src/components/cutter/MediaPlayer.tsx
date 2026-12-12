@@ -539,11 +539,14 @@ export default function MediaPlayer({
   if (isVideo) {
     return (
       <div className="flex flex-col gap-2">
-        <div className="relative">
+        {/* Hardware-decoded frames are padded to 16-row blocks; at fractional
+            heights Chrome can blend those garbage rows into the bottom line.
+            The video hangs 3px below this clipping wrapper to hide it. */}
+        <div className="relative overflow-hidden rounded-xl">
           <video
             ref={mediaRef as React.RefObject<HTMLVideoElement>}
             src={isTranscodeRunning && streamNeedsTranscode ? undefined : streamUrl}
-            className="w-full cursor-pointer rounded-xl bg-black"
+            className="-mb-[3px] w-full cursor-pointer rounded-xl bg-black"
             style={{ aspectRatio: videoAspectRatio }}
             onClick={isTranscoding ? undefined : togglePlay}
             onPause={handlePause}
