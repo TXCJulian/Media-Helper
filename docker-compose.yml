@@ -64,6 +64,8 @@ services:
     #  # Override if the backend is reachable under a different name (e.g. in Kubernetes)
     #  - BACKEND_HOST=helper-backend
     #  - BACKEND_PORT=3332
+    #  # Tint encoder job cards by source disc (UHD black, Blu-ray blue, DVD silver)
+    #  - ENCODER_SOURCE_COLORS=true
     ports:
       - "3333:3000"
     depends_on:

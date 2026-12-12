@@ -272,6 +272,43 @@
       0 4px 18px rgba(0, 0, 0, 0.18);
   }
 
+  /* Encoder cards tinted by source disc (ENCODER_SOURCE_COLORS): Blu-ray case
+     blue, UHD Blu-ray case black, DVD in silver to stay clearly apart. */
+  .glass-light.source-bluray {
+    background: rgba(0, 114, 206, 0.14);
+    border-color: rgba(56, 150, 230, 0.55);
+    box-shadow:
+      inset 3px 0 0 0 #1e88e5,
+      0 4px 18px rgba(0, 0, 0, 0.18);
+  }
+  .glass-light.source-uhd {
+    background: rgba(0, 0, 0, 0.62);
+    border-color: rgba(255, 255, 255, 0.22);
+    box-shadow:
+      inset 3px 0 0 0 #000,
+      0 4px 18px rgba(0, 0, 0, 0.35);
+  }
+  .glass-light.source-dvd {
+    background: rgba(226, 232, 240, 0.11);
+    border-color: rgba(226, 232, 240, 0.4);
+    box-shadow:
+      inset 3px 0 0 0 #cbd5e1,
+      0 4px 18px rgba(0, 0, 0, 0.18);
+  }
+  .source-bluray .source-badge {
+    background: #1565c0;
+    color: #fff;
+  }
+  .source-uhd .source-badge {
+    background: #000;
+    color: #fff;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+  }
+  .source-dvd .source-badge {
+    background: #e2e8f0;
+    color: #0f172a;
+  }
+
   .card-download {
     border-color: var(--glass-border);
     box-shadow:
