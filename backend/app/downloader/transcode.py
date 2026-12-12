@@ -204,7 +204,7 @@ def _watch_cancel(proc: "subprocess.Popen[str]", cancel_event: threading.Event) 
     Runs in a daemon thread alongside the progress-reading loop in
     `transcode_file`, so cancellation is observed even when ffmpeg emits no
     further `-progress` output (e.g. a stalled encode) - a stdout-line-driven
-    cancel check alone would miss that case. Mirrors `app.cutter._monitor_cancel`.
+    cancel check alone would miss that case. Mirrors `app.cutter.processes._monitor_cancel`.
     """
     while proc.poll() is None:
         if cancel_event.wait(timeout=0.25):
