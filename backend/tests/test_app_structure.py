@@ -33,6 +33,7 @@ RELOAD_CHAIN = [
     "app.downloader.ydl",
     "app.downloader.routes",
     "app.encoder.routes",
+    "app.cutter.routes",
     "app.main",
 ]
 

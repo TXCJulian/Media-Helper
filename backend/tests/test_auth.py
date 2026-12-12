@@ -38,6 +38,8 @@ def auth_client(tmp_media_dir):
         import app.rename.routes as rename_routes_mod
         importlib.reload(rename_routes_mod)
         import app.main as main_mod
+        import app.cutter.routes as cutter_routes_mod
+        importlib.reload(cutter_routes_mod)
         importlib.reload(main_mod)
 
         with TestClient(main_mod.app) as c:
@@ -70,6 +72,8 @@ def noauth_client(tmp_media_dir):
         import app.rename.routes as rename_routes_mod
         importlib.reload(rename_routes_mod)
         import app.main as main_mod
+        import app.cutter.routes as cutter_routes_mod
+        importlib.reload(cutter_routes_mod)
         importlib.reload(main_mod)
 
         with TestClient(main_mod.app) as c:
