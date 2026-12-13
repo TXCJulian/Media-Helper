@@ -414,3 +414,66 @@ describe('position across a source switch of the same file', () => {
     expect(state.written).not.toContain(42)
   })
 })
+
+describe('slots, wide fill mode and preview badge', () => {
+  const precedes = (a: Node, b: Node) =>
+    Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+  const strip = (container: HTMLElement) =>
+    container.querySelector('canvas')!.parentElement as HTMLElement
+
+  it('controlsExtra renders inside the controls row', () => {
+    render(<MediaPlayer {...baseProps({ controlsExtra: <span>extra</span> })} />)
+    const row = screen.getByLabelText('Play').parentElement as HTMLElement
+    expect(row.contains(screen.getByText('extra'))).toBe(true)
+  })
+
+  it('footer renders after the strip in wide video mode', () => {
+    const { container } = render(
+      <MediaPlayer {...baseProps({ wide: true, footer: <p>foot</p> })} />,
+    )
+    const video = container.querySelector('video') as HTMLVideoElement
+    const play = screen.getByLabelText('Play')
+    const foot = screen.getByText('foot')
+    expect(precedes(video, strip(container))).toBe(true)
+    expect(precedes(strip(container), play)).toBe(true)
+    expect(precedes(play, foot)).toBe(true)
+  })
+
+  it('normal mode keeps controls before the strip', () => {
+    const { container } = render(<MediaPlayer {...baseProps({ footer: <p>foot</p> })} />)
+    const play = screen.getByLabelText('Play')
+    expect(precedes(play, strip(container))).toBe(true)
+    expect(precedes(strip(container), screen.getByText('foot'))).toBe(true)
+  })
+
+  it('wide video has no 70vh cap and a 160px minimum', () => {
+    const { container } = render(<MediaPlayer {...baseProps({ wide: true })} />)
+    const video = container.querySelector('video') as HTMLVideoElement
+    expect(video.style.maxHeight).toBe('')
+    expect(video.parentElement?.className).toContain('min-h-[160px]')
+  })
+
+  it('preview badge on video', () => {
+    const { container } = render(
+      <MediaPlayer {...baseProps({ previewBadge: 'Converted for the browser' })} />,
+    )
+    const badge = screen.getByText('Converted preview')
+    const wrapper = (container.querySelector('video') as HTMLVideoElement).parentElement!
+    expect(wrapper.contains(badge)).toBe(true)
+    expect(badge.getAttribute('tabindex')).toBe('0')
+    expect(badge.getAttribute('title')).toBe('Converted for the browser')
+    const described = document.getElementById(badge.getAttribute('aria-describedby') ?? '')
+    expect(described?.textContent).toBe('Converted for the browser')
+  })
+
+  it('preview badge in audio-only controls', () => {
+    render(<MediaPlayer {...baseProps({ isVideo: false, previewBadge: 'tip' })} />)
+    const row = screen.getByLabelText('Play').parentElement as HTMLElement
+    expect(row.contains(screen.getByText('Converted preview'))).toBe(true)
+  })
+
+  it('no badge without previewBadge', () => {
+    render(<MediaPlayer {...baseProps()} />)
+    expect(screen.queryByText('Converted preview')).toBeNull()
+  })
+})

@@ -1,4 +1,5 @@
-import { useRef, useState, useEffect, useCallback } from 'react'
+import { useRef, useState, useEffect, useCallback, useId } from 'react'
+import type { ReactNode } from 'react'
 import Hls from 'hls.js'
 import WaveformBar from '@/components/cutter/WaveformBar'
 import ThumbnailStrip from '@/components/cutter/ThumbnailStrip'
@@ -28,8 +29,17 @@ interface MediaPlayerProps {
   onInPointChange: (time: number) => void
   onOutPointChange: (time: number) => void
   thumbnailUrl?: string
-  /** Wide layout: cap the video height so the controls stay in view. */
+  /**
+   * Wide layout: the player fills its parent's height (flex column). The video
+   * takes the free space; strip, controls and footer keep their natural size.
+   */
   wide?: boolean
+  /** Rendered at the end of the controls row. */
+  controlsExtra?: ReactNode
+  /** Rendered last, below the player. */
+  footer?: ReactNode
+  /** When set, a focusable "Converted preview" badge shows this text as its tooltip. */
+  previewBadge?: string
 }
 
 // After a seek the backend may answer a segment request with 503 + Retry-After
@@ -113,6 +123,9 @@ export default function MediaPlayer({
   onOutPointChange,
   thumbnailUrl,
   wide = false,
+  controlsExtra,
+  footer,
+  previewBadge,
 }: MediaPlayerProps) {
   const END_TOLERANCE_SECONDS = 0.05
   // Audio-only sources also play in a (hidden) <video>: hls.js needs a video element.
@@ -446,9 +459,30 @@ export default function MediaPlayer({
     setCurrentTime(time)
   }, [])
 
+  // ── Preview badge ─────────────────────────────────────────────
+  const badgeTipId = useId()
+  const badge = previewBadge ? (
+    <>
+      <span
+        tabIndex={0}
+        title={previewBadge}
+        aria-describedby={badgeTipId}
+        className={`shrink-0 rounded-md border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[0.68rem] font-semibold text-amber-200 outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60 ${
+          isVideo ? 'absolute top-2 left-2 z-10 backdrop-blur-sm' : ''
+        }`}
+      >
+        Converted preview
+      </span>
+      <span id={badgeTipId} className="sr-only">
+        {previewBadge}
+      </span>
+    </>
+  ) : null
+
   // ── Controls bar ──────────────────────────────────────────────
   const controls = (
-    <div className="flex items-center gap-3 px-1 py-2">
+    <div key="controls" className="flex items-center gap-3 px-1 py-2">
+      {!isVideo && badge}
       <button
         type="button"
         onClick={togglePlay}
@@ -534,26 +568,65 @@ export default function MediaPlayer({
           aria-label="Volume"
         />
       </div>
+      {controlsExtra}
     </div>
   )
+
+  // ── Strip (thumbnails or waveform) ────────────────────────────
+  const strip = thumbnailUrl ? (
+    <ThumbnailStrip
+      key="strip"
+      thumbnailUrl={thumbnailUrl}
+      duration={duration}
+      inPoint={inPoint}
+      outPoint={outPoint}
+      currentTime={currentTime}
+      onInPointChange={onInPointChange}
+      onOutPointChange={onOutPointChange}
+      onSeek={handleSeek}
+    />
+  ) : (
+    <WaveformBar
+      key="strip"
+      peaks={peaks}
+      duration={duration}
+      inPoint={inPoint}
+      outPoint={outPoint}
+      currentTime={currentTime}
+      onInPointChange={onInPointChange}
+      onOutPointChange={onOutPointChange}
+      onSeek={handleSeek}
+      size={isVideo ? 'small' : wide ? 'fill' : 'large'}
+    />
+  )
+
+  const errorBox = mediaError && (
+    <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs whitespace-pre-line text-red-300">
+      {mediaError}
+    </div>
+  )
+
+  const rootClass = wide ? 'flex h-full min-h-0 flex-col gap-2' : 'flex flex-col gap-2'
 
   // ── Video mode ────────────────────────────────────────────────
   if (isVideo) {
     return (
-      <div className="flex flex-col gap-2">
+      <div className={rootClass}>
         {/* Hardware-decoded frames are padded to 16-row blocks; at fractional
             heights Chrome can blend those garbage rows into the bottom line.
             The video hangs 3px below this clipping wrapper to hide it. */}
-        <div className="relative flex justify-center overflow-hidden rounded-xl bg-black">
+        <div
+          className={`relative flex justify-center overflow-hidden rounded-xl bg-black ${
+            wide ? 'min-h-[160px] flex-1' : ''
+          }`}
+        >
+          {badge}
           <video
             ref={mediaRef}
             src={source.kind === 'direct' ? source.url : undefined}
-            className="-mb-[3px] w-full cursor-pointer rounded-xl bg-black"
-            style={{
-              aspectRatio: videoAspectRatio,
-              // Wide: the box is height-capped; object-fit keeps the picture's ratio, centred.
-              ...(wide ? { maxHeight: '70vh', objectFit: 'contain' as const } : {}),
-            }}
+            className={`-mb-[3px] w-full cursor-pointer rounded-xl bg-black ${wide ? 'h-full' : ''}`}
+            // Wide: the box takes the free height; object-fit keeps the picture's ratio, centred.
+            style={wide ? { objectFit: 'contain' } : { aspectRatio: videoAspectRatio }}
             onClick={togglePlay}
             onPause={handlePause}
             onTimeUpdate={handleTimeUpdate}
@@ -568,43 +641,17 @@ export default function MediaPlayer({
             playsInline
           />
         </div>
-        {mediaError && (
-          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs whitespace-pre-line text-red-300">
-            {mediaError}
-          </div>
-        )}
-        {controls}
-        {thumbnailUrl ? (
-          <ThumbnailStrip
-            thumbnailUrl={thumbnailUrl}
-            duration={duration}
-            inPoint={inPoint}
-            outPoint={outPoint}
-            currentTime={currentTime}
-            onInPointChange={onInPointChange}
-            onOutPointChange={onOutPointChange}
-            onSeek={handleSeek}
-          />
-        ) : (
-          <WaveformBar
-            peaks={peaks}
-            duration={duration}
-            inPoint={inPoint}
-            outPoint={outPoint}
-            currentTime={currentTime}
-            onInPointChange={onInPointChange}
-            onOutPointChange={onOutPointChange}
-            onSeek={handleSeek}
-            size="small"
-          />
-        )}
+        {errorBox}
+        {/* Keyed so toggling wide reorders them without remounting. */}
+        {wide ? [strip, controls] : [controls, strip]}
+        {footer}
       </div>
     )
   }
 
   // ── Audio mode ────────────────────────────────────────────────
   return (
-    <div className="flex flex-col gap-2">
+    <div className={rootClass}>
       <video
         ref={mediaRef}
         src={source.kind === 'direct' ? source.url : undefined}
@@ -620,36 +667,10 @@ export default function MediaPlayer({
         onCanPlay={() => setMediaError('')}
         style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: 0, height: 0 }}
       />
-      {mediaError && (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs whitespace-pre-line text-red-300">
-          {mediaError}
-        </div>
-      )}
-      {thumbnailUrl ? (
-        <ThumbnailStrip
-          thumbnailUrl={thumbnailUrl}
-          duration={duration}
-          inPoint={inPoint}
-          outPoint={outPoint}
-          currentTime={currentTime}
-          onInPointChange={onInPointChange}
-          onOutPointChange={onOutPointChange}
-          onSeek={handleSeek}
-        />
-      ) : (
-        <WaveformBar
-          peaks={peaks}
-          duration={duration}
-          inPoint={inPoint}
-          outPoint={outPoint}
-          currentTime={currentTime}
-          onInPointChange={onInPointChange}
-          onOutPointChange={onOutPointChange}
-          onSeek={handleSeek}
-          size="large"
-        />
-      )}
+      {errorBox}
+      {strip}
       {controls}
+      {footer}
     </div>
   )
 }

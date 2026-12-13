@@ -9,7 +9,8 @@ interface WaveformBarProps {
   onInPointChange: (time: number) => void
   onOutPointChange: (time: number) => void
   onSeek: (time: number) => void
-  size: 'large' | 'small'
+  /** fill: grow to the free height of a flex column (wide audio-only layout). */
+  size: 'large' | 'small' | 'fill'
   color?: string
 }
 
@@ -38,6 +39,7 @@ const COLORS = new Map<string, Palette>([
 const SIZE_CONFIG = {
   large: { height: 280, radius: 16, barGap: 2, minBarWidth: 2 },
   small: { height: 56, radius: 8, barGap: 1, minBarWidth: 1 },
+  fill: { height: 280, radius: 16, barGap: 2, minBarWidth: 2 },
 }
 
 export default function WaveformBar({
@@ -317,9 +319,11 @@ export default function WaveformBar({
   )
 
   const containerClass =
-    size === 'large'
-      ? 'h-[280px] rounded-xl border border-[var(--glass-border)] overflow-hidden'
-      : 'h-[56px] rounded-lg border border-[var(--glass-border)] overflow-hidden'
+    size === 'fill'
+      ? 'min-h-0 flex-1 rounded-xl border border-[var(--glass-border)] overflow-hidden'
+      : size === 'large'
+        ? 'h-[280px] rounded-xl border border-[var(--glass-border)] overflow-hidden'
+        : 'h-[56px] rounded-lg border border-[var(--glass-border)] overflow-hidden'
 
   return (
     <div className={`${containerClass} relative`}>
