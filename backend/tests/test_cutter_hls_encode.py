@@ -263,6 +263,17 @@ def test_output_is_fmp4_hls():
     assert "-master_pl_name" not in cmd
 
 
+def test_fmp4_segments_carry_absolute_time_without_edit_list():
+    # The init segment is shared between encoder runs, so a run's start offset
+    # must be in the fragments (tfdt), not in the init's edit list.
+    options = _value(_build(start_segment=5), "-hls_segment_options")
+    assert "use_editlist=0" in options
+    assert "frag_discont" in options
+    assert "negative_cts_offsets" in options
+    for default in ("frag_custom", "dash", "delay_moov"):
+        assert default in options
+
+
 # ---------------------------------------------------------------------------
 # Tone-map route detection (hwaccel)
 # ---------------------------------------------------------------------------

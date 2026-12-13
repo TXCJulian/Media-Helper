@@ -34,6 +34,18 @@ _VIDEO_QUALITY = "23"
 _AUDIO_BITRATE = "160k"
 _AUDIO_CHANNELS = "2"
 
+# Options for the fMP4 muxer inside the hls muxer: ffmpeg's defaults
+# (frag_custom+dash+delay_moov) plus absolute fragment times.  Without them a
+# run's start offset (-output_ts_offset) lives in the init segment's edit
+# list and the fragments carry tfdt 0; the init segment is served from
+# whichever run produced it first, so segments of a restarted run would play
+# at the wrong time.  Here the init segment is identical for every run and
+# each fragment carries its own time.
+_FMP4_SEGMENT_OPTIONS = (
+    "use_editlist=0:movflags=+frag_custom+dash+delay_moov"
+    "+frag_discont+negative_cts_offsets"
+)
+
 # Codecs every supported GPU decodes (NVDEC since Pascal, VAAPI on current
 # Intel/AMD).  Only these keep frames in GPU memory: for anything else ffmpeg
 # may fall back to software decoding, and GPU-only filters would then fail.
@@ -260,6 +272,8 @@ def build_hls_command(
         "fmp4",
         "-hls_playlist_type",
         "event",
+        "-hls_segment_options",
+        _FMP4_SEGMENT_OPTIONS,
         "-hls_flags",
         "temp_file",
         "-start_number",
