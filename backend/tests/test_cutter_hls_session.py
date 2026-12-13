@@ -1,0 +1,463 @@
+"""On-demand HLS sessions: serve / wait / restart, encoder cap, throttle, idle, delete.
+
+ffmpeg is replaced by a fake process (``hls._spawn``) and a fake command
+builder; a helper writes segment files into the run's output directory the
+way ffmpeg would.
+"""
+
+import os
+import subprocess
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from app.core import config
+from app.cutter import hls
+from app.cutter.hls import (
+    SegmentUnavailable,
+    get_init_path,
+    get_segment_path,
+    get_session,
+    reap_idle_sessions,
+    stop_job_sessions,
+)
+from app.cutter.jobs import create_job, delete_job
+
+INFO = {
+    "duration": 4000.0,  # 1000 segments
+    "video_codec": "hevc",
+    "audio_streams": [{"index": 1, "codec": "ac3"}],
+}
+RENDITIONS = ("video", "audio1")
+
+
+class FakeProc:
+    def __init__(self, cmd):
+        self.cmd = cmd
+        self.start = int(cmd[2])
+        self.out_dir = cmd[3]
+        self.returncode = None
+        self.terminated = False
+        self.killed = False
+        self.stderr = None
+        self.pid = 4242
+
+    def poll(self):
+        return self.returncode
+
+    def terminate(self):
+        self.terminated = True
+        if self.returncode is None:
+            self.returncode = -15
+
+    def kill(self):
+        self.killed = True
+        if self.returncode is None:
+            self.returncode = -9
+
+    def wait(self, timeout=None):
+        deadline = time.monotonic() + (timeout if timeout is not None else 5)
+        while self.returncode is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if self.returncode is None:
+            raise subprocess.TimeoutExpired(self.cmd, timeout)
+        return self.returncode
+
+    def finish(self, code=0):
+        self.returncode = code
+
+    @property
+    def running(self):
+        return self.returncode is None
+
+
+def produce(proc, *indices, renditions=RENDITIONS):
+    """Write segments (and init) into the run directory like ffmpeg would."""
+    for rendition in renditions:
+        rdir = os.path.join(proc.out_dir, rendition)
+        os.makedirs(rdir, exist_ok=True)
+        init = os.path.join(rdir, "init.mp4")
+        if not os.path.exists(init):
+            with open(init, "wb") as f:
+                f.write(b"init")
+        for n in indices:
+            with open(os.path.join(rdir, f"{n}.m4s"), "wb") as f:
+                f.write(b"seg%d" % n)
+
+
+def write_cached(session, n, renditions=RENDITIONS):
+    """Simulate a complete segment left by an earlier run."""
+    for rendition in renditions:
+        rdir = os.path.join(session.out_dir, rendition)
+        os.makedirs(rdir, exist_ok=True)
+        with open(os.path.join(rdir, f"{n}.m4s"), "wb") as f:
+            f.write(b"old%d" % n)
+
+
+def wait_until(predicate, timeout=2.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return predicate()
+
+
+class Request(threading.Thread):
+    def __init__(self, fn, *args):
+        super().__init__(daemon=True)
+        self.fn = fn
+        self.args = args
+        self.result = None
+        self.error = None
+        self.finished_at = None
+
+    def run(self):
+        try:
+            self.result = self.fn(*self.args)
+        except BaseException as exc:  # noqa: BLE001 - reported to the test
+            self.error = exc
+        self.finished_at = time.monotonic()
+
+
+def request(session, n, rendition="video"):
+    req = Request(get_segment_path, session, rendition, n)
+    req.start()
+    return req
+
+
+def cache_path(session, n, rendition="video"):
+    return os.path.join(session.out_dir, rendition, f"{n}.m4s")
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    jobs_dir = tmp_path / "jobs"
+    jobs_dir.mkdir()
+    monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(jobs_dir))
+    src = tmp_path / "movie.mkv"
+    src.write_bytes(b"source")
+    procs: list[FakeProc] = []
+    builds: list[tuple] = []
+
+    def fake_build(filepath, info, start_segment, out_dir):
+        builds.append((filepath, start_segment, out_dir))
+        return ["ffmpeg", "-start", str(start_segment), out_dir]
+
+    def fake_spawn(cmd):
+        proc = FakeProc(cmd)
+        procs.append(proc)
+        return proc
+
+    monkeypatch.setattr(hls, "build_hls_command", fake_build)
+    monkeypatch.setattr(hls, "_spawn", fake_spawn)
+    # A hung waiter fails the test quickly instead of after 90 s.
+    monkeypatch.setattr(hls, "SEGMENT_WAIT_TIMEOUT", 5)
+
+    def new_session(info=INFO):
+        job_id = create_job("local", str(src), "movie.mkv")
+        return get_session(job_id, str(src), info)
+
+    yield SimpleNamespace(src=str(src), procs=procs, builds=builds, new_session=new_session)
+
+    for job_id in {key[0] for key in list(hls._sessions)}:
+        stop_job_sessions(job_id)
+    for proc in procs:
+        if proc.running:
+            proc.finish(-15)
+    wait_until(lambda: not any(t.name.startswith("hls-") for t in threading.enumerate()))
+
+
+def start_and_serve(env, session, n):
+    """Request n, let the fake ffmpeg produce n and n+1, return the request."""
+    count = len(env.procs)
+    req = request(session, n)
+    assert wait_until(lambda: len(env.procs) == count + 1)
+    produce(env.procs[-1], n, n + 1)
+    req.join(2)
+    assert req.error is None and req.result == cache_path(session, n)
+    return env.procs[-1]
+
+
+def test_serves_existing_segment_without_spawning(env):
+    session = env.new_session()
+    write_cached(session, 7)
+    assert get_segment_path(session, "video", 7) == cache_path(session, 7)
+    assert get_segment_path(session, "audio1", 7) == cache_path(session, 7, "audio1")
+    assert env.procs == []
+
+
+def test_first_request_spawns_at_requested_segment(env):
+    session = env.new_session()
+    req = request(session, 50)
+    assert wait_until(lambda: len(env.procs) == 1)
+    assert env.procs[0].start == 50
+    assert env.builds[0][0] == env.src and env.builds[0][1] == 50
+    produce(env.procs[0], 50, 51)
+    req.join(2)
+    assert req.error is None
+    assert req.result == cache_path(session, 50)
+    with open(req.result, "rb") as f:
+        assert f.read() == b"seg50"
+
+
+def test_waits_for_segment_inside_window(env):
+    session = env.new_session()
+    proc = start_and_serve(env, session, 50)  # produced up to 51
+    req = request(session, 53)  # 53 <= 51 + RESTART_WINDOW
+    time.sleep(0.3)
+    assert req.is_alive()
+    assert len(env.procs) == 1 and proc.running
+    produce(proc, 52, 53)
+    time.sleep(0.3)
+    assert req.is_alive()  # 53 is still being written
+    produce(proc, 54)
+    req.join(2)
+    assert req.error is None and req.result == cache_path(session, 53)
+    assert len(env.procs) == 1
+
+
+def test_restarts_outside_window(env):
+    session = env.new_session()
+    old = start_and_serve(env, session, 50)
+    req = request(session, 200)
+    assert wait_until(lambda: len(env.procs) == 2)
+    assert old.terminated and not old.running
+    new = env.procs[1]
+    assert new.start == 200
+    produce(new, 200, 201)
+    req.join(2)
+    assert req.error is None and req.result == cache_path(session, 200)
+
+
+def test_seek_back_to_produced_segment_serves_cached(env):
+    session = env.new_session()
+    for n in range(6):
+        write_cached(session, n)
+    current = start_and_serve(env, session, 200)
+    assert get_segment_path(session, "video", 3) == cache_path(session, 3)
+    assert len(env.procs) == 1 and current.running
+
+
+def test_waiting_request_released_on_restart(env):
+    session = env.new_session()
+    old = start_and_serve(env, session, 50)
+    waiter = request(session, 53)
+    time.sleep(0.2)
+    assert waiter.is_alive()
+    seek = request(session, 200)
+    started = time.monotonic()
+    waiter.join(1.0)
+    assert not waiter.is_alive()
+    assert isinstance(waiter.error, SegmentUnavailable)
+    assert waiter.finished_at - started < 1.0
+    assert not old.running
+    assert wait_until(lambda: len(env.procs) == 2)
+    produce(env.procs[1], 200, 201)
+    seek.join(2)
+    assert seek.result == cache_path(session, 200)
+
+
+def test_cap_takes_slot_from_least_recent_session(env):
+    a = env.new_session()
+    b = env.new_session()
+    c = env.new_session()
+    proc_a = start_and_serve(env, a, 0)
+    proc_b = start_and_serve(env, b, 0)
+    with hls._registry_lock:
+        a.last_request = b.last_request - 10
+    req = request(c, 0)
+    assert wait_until(lambda: len(env.procs) == 3)
+    assert proc_a.terminated and not proc_a.running
+    assert not proc_b.terminated and proc_b.running
+    produce(env.procs[2], 0, 1)
+    req.join(2)
+    assert req.result == cache_path(c, 0)
+
+
+def test_throttle_stops_far_ahead(env):
+    session = env.new_session()
+    proc = start_and_serve(env, session, 10)  # highest requested 10
+    produce(proc, *range(12, 41))  # produced 40 = 10 + THROTTLE_AHEAD
+    time.sleep(0.5)
+    assert proc.running
+    produce(proc, 41)
+    assert wait_until(lambda: proc.terminated and not proc.running)
+    assert wait_until(lambda: session.run is None or session.run.exited)
+    assert get_segment_path(session, "video", 39) == cache_path(session, 39)
+    assert len(env.procs) == 1
+    req = request(session, 42)
+    assert wait_until(lambda: len(env.procs) == 2)
+    assert env.procs[1].start == 42
+    produce(env.procs[1], 42, 43)
+    req.join(2)
+    assert req.result == cache_path(session, 42)
+
+
+def test_idle_reaper_stops_process(env):
+    session = env.new_session()
+    proc = start_and_serve(env, session, 0)
+    last = session.last_request
+    reap_idle_sessions(now=last + 59)
+    time.sleep(0.1)
+    assert proc.running and not proc.terminated
+    reap_idle_sessions(now=last + 61)
+    assert wait_until(lambda: proc.terminated and not proc.running)
+
+
+def test_stop_job_sessions_on_delete(env):
+    session = env.new_session()
+    proc = start_and_serve(env, session, 0)
+    waiter = request(session, 2)
+    time.sleep(0.2)
+    assert waiter.is_alive() and proc.running
+    started = time.monotonic()
+    delete_job(session.job_id)
+    assert time.monotonic() - started < 1.0
+    assert not proc.running
+    waiter.join(1.0)
+    assert isinstance(waiter.error, SegmentUnavailable)
+    assert waiter.finished_at - started < 1.0
+    assert session.closed
+    assert not os.path.exists(os.path.dirname(os.path.dirname(session.out_dir)))
+    with pytest.raises(SegmentUnavailable):
+        get_segment_path(session, "video", 0)
+
+
+def test_delete_does_not_wait_for_blocked_command_build(env, monkeypatch):
+    # The first HDR build_hls_command can block on the tone-map probe.
+    release = threading.Event()
+    entered = threading.Event()
+
+    def slow_build(filepath, info, start_segment, out_dir):
+        entered.set()
+        release.wait(5)
+        return ["ffmpeg", "-start", str(start_segment), out_dir]
+
+    monkeypatch.setattr(hls, "build_hls_command", slow_build)
+    session = env.new_session()
+    req = request(session, 0)
+    assert entered.wait(2)
+    started = time.monotonic()
+    delete_job(session.job_id)
+    assert time.monotonic() - started < 1.0
+    release.set()
+    req.join(2)
+    assert isinstance(req.error, SegmentUnavailable)
+    assert env.procs == []
+
+
+def test_stop_job_sessions_direct(env):
+    session = env.new_session()
+    proc = start_and_serve(env, session, 0)
+    waiter = request(session, 2)
+    time.sleep(0.2)
+    stop_job_sessions(session.job_id)
+    waiter.join(1.0)
+    assert isinstance(waiter.error, SegmentUnavailable)
+    assert wait_until(lambda: not proc.running, 1.0)
+
+
+def test_partial_segment_not_served(env):
+    session = env.new_session()
+    req = request(session, 0)
+    assert wait_until(lambda: len(env.procs) == 1)
+    proc = env.procs[0]
+    produce(proc, 0)  # ffmpeg is still writing 0
+    time.sleep(0.4)
+    assert req.is_alive()
+    assert not os.path.exists(cache_path(session, 0))
+    produce(proc, 1)  # 1 exists, so 0 is complete
+    req.join(2)
+    assert req.result == cache_path(session, 0)
+
+    last = request(session, 1)
+    time.sleep(0.3)
+    assert last.is_alive()  # 1 is the segment in progress
+    proc.finish(0)  # clean exit completes it
+    last.join(2)
+    assert last.error is None and last.result == cache_path(session, 1)
+
+
+def test_killed_run_drops_its_unfinished_segment(env):
+    session = env.new_session()
+    old = start_and_serve(env, session, 50)
+    produce(old, 52)  # 51 complete, 52 cut short by the restart
+    req = request(session, 300)
+    assert wait_until(lambda: len(env.procs) == 2)
+    assert wait_until(lambda: not os.path.exists(old.out_dir))
+    assert os.path.exists(cache_path(session, 51))
+    assert not os.path.exists(cache_path(session, 52))
+    produce(env.procs[1], 300, 301)
+    req.join(2)
+
+
+def test_failed_encoder_releases_waiter_promptly(env, caplog):
+    session = env.new_session()
+    req = request(session, 10)
+    assert wait_until(lambda: len(env.procs) == 1)
+    started = time.monotonic()
+    env.procs[0].finish(1)
+    req.join(1.5)
+    assert isinstance(req.error, SegmentUnavailable)
+    assert req.finished_at - started < 1.0
+    assert any("exited with code 1" in r.getMessage() for r in caplog.records)
+
+
+def test_init_waits_for_run_and_is_cached(env):
+    session = env.new_session()
+    req = Request(get_init_path, session, "audio1")
+    req.start()
+    assert wait_until(lambda: len(env.procs) == 1)
+    proc = env.procs[0]
+    assert proc.start == 0
+    produce(proc, 0)
+    req.join(2)
+    expected = os.path.join(session.out_dir, "audio1", "init.mp4")
+    assert req.error is None and req.result == expected
+    # Served from the cache without a new run.
+    assert get_init_path(session, "video") == os.path.join(
+        session.out_dir, "video", "init.mp4"
+    )
+    assert len(env.procs) == 1
+
+
+def test_bad_rendition_and_range(env):
+    session = env.new_session()
+    for rendition in ("audio99", "../x", "", "video/../audio1"):
+        with pytest.raises(ValueError):
+            get_segment_path(session, rendition, 0)
+        with pytest.raises(ValueError):
+            get_init_path(session, rendition)
+    with pytest.raises(ValueError):
+        get_segment_path(session, "video", 1000)  # segment_count == 1000
+    with pytest.raises(ValueError):
+        get_segment_path(session, "video", -1)
+    assert env.procs == []
+
+
+def test_bad_job_id_rejected(env):
+    with pytest.raises(ValueError):
+        get_session("../../etc", env.src, INFO)
+
+
+def test_zero_segment_session_rejected(env):
+    with pytest.raises(ValueError):
+        env.new_session({**INFO, "duration": 0})
+
+
+def test_spawn_uses_no_stdin_and_drains_stderr(monkeypatch):
+    calls = {}
+
+    def fake_popen(cmd, **kwargs):
+        calls["cmd"] = cmd
+        calls.update(kwargs)
+        return SimpleNamespace()
+
+    monkeypatch.setattr(hls.subprocess, "Popen", fake_popen)
+    hls._spawn(["ffmpeg", "-nostdin"])
+    assert calls["stdin"] is subprocess.DEVNULL
+    assert calls["stdout"] is subprocess.DEVNULL
+    assert calls["stderr"] is subprocess.PIPE
