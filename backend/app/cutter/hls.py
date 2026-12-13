@@ -183,6 +183,7 @@ class _Run:
         self.cancel = threading.Event()  # set by the job-delete cancel path
         self.wake = threading.Event()  # wakes the monitor early
         self.proc = None
+        self.spawned_at: float | None = None  # monotonic time ffmpeg started
         self.stop_requested = False
         self.stop_reason = ""
         self.exited = False
@@ -224,6 +225,7 @@ class HlsSession:
         self.closed = False
         self.last_request = time.monotonic()
         self.last_segment = 0
+        self.waiters = 0  # requests currently inside _await_file
 
 
 _sessions: dict[tuple[str, str], HlsSession] = {}
@@ -362,12 +364,24 @@ def _await_file(session: HlsSession, rendition: str, n: int | None) -> str:
         if session.closed:
             raise SegmentUnavailable("HLS session closed")
         session.last_request = time.monotonic()
+        session.waiters += 1  # a session with waiters is never idle
         if n is not None:
             session.last_segment = n
             run = session.run
             if run is not None and run.active and n >= run.start:
                 run.highest_requested = max(run.highest_requested, n)
+    try:
+        return _wait_for(session, rendition, n, target)
+    finally:
+        with _registry_lock:
+            session.waiters -= 1
+            # Idle time counts from the end of the last request.
+            session.last_request = max(session.last_request, time.monotonic())
 
+
+def _wait_for(
+    session: HlsSession, rendition: str, n: int | None, target: str
+) -> str:
     deadline = time.monotonic() + SEGMENT_WAIT_TIMEOUT
     bound: _Run | None = None  # the run this request waits for
     while True:
@@ -488,6 +502,7 @@ def _launch(session: HlsSession, run: _Run) -> None:
     _register_job_process(job_id, proc)
     with _registry_lock:
         run.proc = proc
+        run.spawned_at = time.monotonic()
         stop_now = run.stop_requested or session.closed
     if stop_now or run.cancel.is_set():
         _stop_quietly(proc)
@@ -569,6 +584,19 @@ def _promote(session: HlsSession, run: _Run) -> None:
             run.produced[rendition] = pos if in_progress else pos - 1
 
 
+def _is_idle(session: HlsSession, run: _Run, now: float) -> bool:
+    """Whether *run* may be stopped as idle. Caller holds ``_registry_lock``.
+
+    Never while a request waits (a first HDR command build or a slow NFS seek
+    can take longer than ``IDLE_TIMEOUT``); otherwise measured from the later
+    of the last request and the spawn.
+    """
+    if session.waiters > 0:
+        return False
+    since = max(session.last_request, run.spawned_at or 0.0)
+    return now - since > IDLE_TIMEOUT
+
+
 def _check_limits(session: HlsSession, run: _Run) -> None:
     """Throttle a run far ahead of the player, or stop it when idle."""
     with run.lock:
@@ -578,7 +606,7 @@ def _check_limits(session: HlsSession, run: _Run) -> None:
             return
         if produced > run.highest_requested + THROTTLE_AHEAD:
             _mark_stop(run, "throttled")
-        elif time.monotonic() - session.last_request > IDLE_TIMEOUT:
+        elif _is_idle(session, run, time.monotonic()):
             _mark_stop(run, "idle")
 
 
@@ -672,7 +700,7 @@ def reap_idle_sessions(now: float | None = None) -> None:
     with _registry_lock:
         for session in _sessions.values():
             run = session.run
-            if run is not None and run.active and now - session.last_request > IDLE_TIMEOUT:
+            if run is not None and run.active and _is_idle(session, run, now):
                 _mark_stop(run, "idle")
                 stopped.append((session, run))
     _stop_runs(stopped)

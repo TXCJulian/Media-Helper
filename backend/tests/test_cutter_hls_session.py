@@ -307,6 +307,41 @@ def test_idle_reaper_stops_process(env):
     assert wait_until(lambda: proc.terminated and not proc.running)
 
 
+def test_slow_build_is_not_idle_stopped(env, monkeypatch):
+    # Scaled: build 0.6 s stands in for the ~80 s first HDR build, idle 0.5 s for 60 s.
+    def slow_build(filepath, info, start_segment, out_dir):
+        time.sleep(0.6)
+        return ["ffmpeg", "-start", str(start_segment), out_dir]
+
+    monkeypatch.setattr(hls, "build_hls_command", slow_build)
+    monkeypatch.setattr(hls, "IDLE_TIMEOUT", 0.5)
+    session = env.new_session()
+    req = request(session, 0)
+    assert wait_until(lambda: len(env.procs) == 1, 3)
+    proc = env.procs[0]
+    time.sleep(0.7)  # the segment itself is slow too; the request still waits
+    assert proc.running and not proc.terminated
+    reap_idle_sessions(now=time.monotonic() + 10)
+    assert proc.running
+    produce(proc, 0, 1)
+    req.join(2)
+    assert req.error is None and req.result == cache_path(session, 0)
+
+
+def test_idle_stop_after_waiters_leave(env, monkeypatch):
+    monkeypatch.setattr(hls, "IDLE_TIMEOUT", 0.5)
+    session = env.new_session()
+    proc = start_and_serve(env, session, 0)
+    assert session.waiters == 0
+    since = max(session.last_request, session.run.spawned_at)
+    reap_idle_sessions(now=since + 0.4)
+    assert proc.running
+    # The monitor stops it on its own once the timeout has passed.
+    assert wait_until(lambda: proc.terminated and not proc.running, 2)
+    assert time.monotonic() - since > 0.5
+    assert session.run.stop_reason == "idle"
+
+
 def test_stop_job_sessions_on_delete(env):
     session = env.new_session()
     proc = start_and_serve(env, session, 0)
