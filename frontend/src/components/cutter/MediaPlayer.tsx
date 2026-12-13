@@ -481,7 +481,7 @@ export default function MediaPlayer({
 
   // ── Controls bar ──────────────────────────────────────────────
   const controls = (
-    <div key="controls" className="flex items-center gap-3 px-1 py-2">
+    <div key="controls" className="flex shrink-0 items-center gap-3 px-1 py-2">
       {!isVideo && badge}
       <button
         type="button"
@@ -601,10 +601,18 @@ export default function MediaPlayer({
   )
 
   const errorBox = mediaError && (
-    <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs whitespace-pre-line text-red-300">
+    <div className="shrink-0 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs whitespace-pre-line text-red-300">
       {mediaError}
     </div>
   )
+
+  // Only the video flexes; an overflow-hidden strip would otherwise shrink to nothing.
+  const stripSlot = (
+    <div key="strip" className="shrink-0">
+      {strip}
+    </div>
+  )
+  const footerSlot = footer ? <div className="shrink-0">{footer}</div> : null
 
   const rootClass = wide ? 'flex min-h-0 flex-1 flex-col gap-2' : 'flex flex-col gap-2'
 
@@ -643,8 +651,8 @@ export default function MediaPlayer({
         </div>
         {errorBox}
         {/* Keyed so toggling wide reorders them without remounting. */}
-        {wide ? [strip, controls] : [controls, strip]}
-        {footer}
+        {wide ? [stripSlot, controls] : [controls, stripSlot]}
+        {footerSlot}
       </div>
     )
   }
@@ -670,7 +678,7 @@ export default function MediaPlayer({
       {errorBox}
       {strip}
       {controls}
-      {footer}
+      {footerSlot}
     </div>
   )
 }

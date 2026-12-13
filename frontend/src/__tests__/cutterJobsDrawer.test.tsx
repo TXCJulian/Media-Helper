@@ -190,4 +190,21 @@ describe('Cutter jobs drawer', () => {
     fireEvent.click(screen.getByText(/^Jobs/))
     await waitFor(() => expect(api.listJobs).toHaveBeenCalledTimes(1))
   })
+
+  it('tab keeps focus inside the drawer', async () => {
+    wideOn()
+    render(<Harness />)
+    const dialog = await openDrawer()
+    await screen.findByText('movie.mkv')
+    const focusables = Array.from(
+      dialog.querySelectorAll<HTMLElement>('button:not([disabled]), a[href]'),
+    )
+    const first = focusables[0]!
+    const last = focusables[focusables.length - 1]!
+    last.focus()
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(document.activeElement).toBe(first)
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(last)
+  })
 })

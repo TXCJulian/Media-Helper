@@ -353,4 +353,27 @@ describe('CutterPanel wide layout', () => {
     const log = within(col('export')).getByText('Output').closest('.glass') as HTMLElement
     expect(log.className).not.toContain('mt-6')
   })
+
+  it('wide columns scroll instead of clipping', () => {
+    localStorage.setItem('cutter-wide-layout', 'true')
+    render(<Harness />)
+    for (const c of cols()) {
+      expect(c.className).toContain('overflow-y-auto')
+      expect(c.className.split(' ')).not.toContain('overflow-hidden')
+    }
+  })
+
+  it('wide audio track list opens upward', async () => {
+    // jsdom has no scrollIntoView; the list calls it for the focused option.
+    Element.prototype.scrollIntoView = () => undefined
+    localStorage.setItem('cutter-wide-layout', 'true')
+    probes['a.mkv'] = probe()
+    render(<Harness />)
+    await openFile('a.mkv')
+    const trigger = screen
+      .getByTestId('player-extra')
+      .querySelector('[aria-haspopup="listbox"]') as HTMLElement
+    fireEvent.click(trigger)
+    expect(screen.getByRole('listbox').className).toContain('bottom-full')
+  })
 })

@@ -6,6 +6,8 @@ interface AudioTrackSelectProps {
   value: number
   onChange: (index: number) => void
   disabled?: boolean
+  /** Where the list opens relative to the trigger. */
+  placement?: 'down' | 'up'
 }
 
 function formatTrack(stream: AudioStreamInfo, i: number): string {
@@ -20,6 +22,7 @@ export default function AudioTrackSelect({
   value,
   onChange,
   disabled,
+  placement = 'down',
 }: AudioTrackSelectProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [focusedIndex, setFocusedIndex] = useState(-1)
@@ -140,7 +143,7 @@ export default function AudioTrackSelect({
       {isOpen && streams.length > 0 && (
         <div
           ref={listRef}
-          className="absolute z-50 mt-[6px] max-h-[240px] w-full overflow-y-auto rounded-[10px] border border-[var(--glass-border)] bg-[#141420] p-[4px] shadow-[0_8px_32px_rgba(0,0,0,0.5),0_0_0_1px_rgba(255,255,255,0.06)]"
+          className={`absolute z-50 ${placement === 'up' ? 'bottom-full mb-[6px]' : 'mt-[6px]'} max-h-[240px] w-full overflow-y-auto rounded-[10px] border border-[var(--glass-border)] bg-[#141420] p-[4px] shadow-[0_8px_32px_rgba(0,0,0,0.5),0_0_0_1px_rgba(255,255,255,0.06)]`}
           role="listbox"
         >
           {streams.map((stream, i) => {

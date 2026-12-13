@@ -1,6 +1,9 @@
 import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
 /**
  * Right-edge modal panel for the job list in the wide cutter layout. Closes on
  * Esc, a backdrop click or the Close button, and hands focus back to whatever
@@ -27,7 +30,28 @@ export default function JobsDrawer({
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     panelRef.current?.focus()
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current()
+      if (e.key === 'Escape') {
+        onCloseRef.current()
+        return
+      }
+      if (e.key !== 'Tab' || !panelRef.current) return
+      // Modal: Tab and Shift+Tab wrap around inside the panel.
+      const focusables = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE))
+      if (focusables.length === 0) {
+        e.preventDefault()
+        return
+      }
+      const first = focusables[0]!
+      const last = focusables[focusables.length - 1]!
+      const active = document.activeElement
+      const inside = active instanceof Node && panelRef.current.contains(active)
+      if (e.shiftKey && (!inside || active === first || active === panelRef.current)) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && (!inside || active === last)) {
+        e.preventDefault()
+        first.focus()
+      }
     }
     document.addEventListener('keydown', onKeyDown)
     return () => {

@@ -476,4 +476,16 @@ describe('slots, wide fill mode and preview badge', () => {
     render(<MediaPlayer {...baseProps()} />)
     expect(screen.queryByText('Converted preview')).toBeNull()
   })
+
+  it('in wide mode only the video flexes; strip, controls and footer keep their height', () => {
+    const { container } = render(
+      <MediaPlayer {...baseProps({ wide: true, footer: <p>foot</p> })} />,
+    )
+    const root = container.firstElementChild as HTMLElement
+    const videoWrapper = (container.querySelector('video') as HTMLVideoElement).parentElement!
+    for (const child of Array.from(root.children)) {
+      if (child === videoWrapper) continue
+      expect(child.className).toContain('shrink-0')
+    }
+  })
 })

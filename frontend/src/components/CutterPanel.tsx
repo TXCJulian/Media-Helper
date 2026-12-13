@@ -80,7 +80,8 @@ const WIDE_LAYOUT_KEY = 'cutter-wide-layout'
 const FILES_COLLAPSED_KEY = 'cutter-wide-files-collapsed'
 /** The three-column layout needs this much room; below it the wide toggle has no effect. */
 const WIDE_QUERY = '(min-width: 1280px)'
-const WIDE_COLUMN_CARD = 'glass-strong flex min-h-0 flex-col overflow-hidden'
+// Columns scroll on their own when the window is too short for their minimum heights.
+const WIDE_COLUMN_CARD = 'glass-strong flex min-h-0 flex-col overflow-y-auto'
 const SECTION_LABEL =
   'mb-3 text-[0.625rem] font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)]'
 const HLS_NOTE =
@@ -717,6 +718,8 @@ export default function CutterPanel({
         value={selectedPreviewAudioStreamIndex}
         onChange={handlePreviewAudioChange}
         disabled={locked}
+        // In the wide controls row the list would open past the column's bottom edge.
+        placement={wideActive ? 'up' : 'down'}
       />
     ) : null
   const trimControls = probe ? (
