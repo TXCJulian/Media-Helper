@@ -3,6 +3,7 @@
 Software encoding is forced (HWACCEL=off); GPU paths are verified on the cluster.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -27,7 +28,9 @@ pytestmark = pytest.mark.skipif(
     reason="needs ffmpeg",
 )
 
-TOLERANCE = 0.05
+VIDEO_TOLERANCE = 0.01
+AUDIO_TOLERANCE = 0.025  # one AAC frame
+AV_SKEW = 0.03
 
 
 def _run(cmd):
@@ -154,11 +157,11 @@ def test_segment_timestamps_splice_across_restart(media, jobs, tmp_path, monkeyp
     monkeypatch.setattr(hls, "_spawn", spy)
     session, _ = _session(jobs, media["main"])
     first5 = _first_pts(tmp_path, session, "video", 5, "v:0")
-    assert first5 == pytest.approx(20.0, abs=TOLERANCE)
+    assert first5 == pytest.approx(20.0, abs=VIDEO_TOLERANCE)
     first1 = _first_pts(tmp_path, session, "video", 1, "v:0")
-    assert first1 == pytest.approx(4.0, abs=TOLERANCE)
+    assert first1 == pytest.approx(4.0, abs=VIDEO_TOLERANCE)
     print("video pts: seg5", first5, "seg1", first1, "spawns", spawned)
-    assert 5 in spawned and spawned[-1] == 1  # segment 1 restarted the encoder
+    assert spawned == [0, 5, 1]  # init starts at 0; 5 and 1 restart
 
 
 def test_audio_segments_align_with_video(media, jobs, tmp_path):
@@ -169,7 +172,36 @@ def test_audio_segments_align_with_video(media, jobs, tmp_path):
     for rendition in audio:
         pts = _first_pts(tmp_path, session, rendition, 5, "a:0")
         print("audio pts", rendition, pts)
-        assert pts == pytest.approx(20.0, abs=TOLERANCE)
+        assert pts == pytest.approx(20.0, abs=AUDIO_TOLERANCE)
+
+
+def test_video_and_audio_start_together(media, jobs, tmp_path):
+    session, info = _session(jobs, media["main"])
+    audio = [r for r in list_renditions(info) if r.startswith("audio")][0]
+    v = _first_pts(tmp_path, session, "video", 5, "v:0")
+    a = _first_pts(tmp_path, session, audio, 5, "a:0")
+    print("A/V skew", v - a)
+    assert abs(v - a) <= AV_SKEW
+
+
+def test_init_segment_identical_across_runs(media, tmp_path):
+    from app.cutter.hls_encode import build_hls_command
+
+    info = probe_file(media["main"])
+    digests = {}
+    for start in (0, 5):
+        out = tmp_path / f"run{start}"
+        for r in list_renditions(info):
+            (out / r).mkdir(parents=True)
+        subprocess.run(
+            build_hls_command(media["main"], info, start, str(out)),
+            check=True, capture_output=True, timeout=180,
+        )
+        digests[start] = {
+            r: hashlib.md5((out / r / "init.mp4").read_bytes()).hexdigest()
+            for r in list_renditions(info)
+        }
+    assert digests[0] == digests[5]
 
 
 def test_segment_is_h264_and_aac(media, jobs, tmp_path):
@@ -188,7 +220,7 @@ def test_audio_only_source_segments(media, jobs, tmp_path):
     assert len(renditions) == 1
     pts = _first_pts(tmp_path, session, renditions[0], 1, "a:0")
     print("audio-only pts seg1", pts)
-    assert pts == pytest.approx(4.0, abs=TOLERANCE)
+    assert pts == pytest.approx(4.0, abs=AUDIO_TOLERANCE)
 
 
 def test_hdr_source_tonemapped(media, jobs, tmp_path):

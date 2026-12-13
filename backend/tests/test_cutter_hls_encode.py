@@ -365,3 +365,18 @@ def test_warm_up_detects_gpu_then_tonemap_route(monkeypatch):
     monkeypatch.setattr(hwaccel, "get_tonemap_route", lambda: order.append("tonemap") or "none")
     hwaccel.warm_up()
     assert order == ["gpu", "tonemap"]
+
+
+def test_no_b_frames_software_and_gpu(monkeypatch):
+    # Without B-frames the first video pts sits on the segment grid.
+    assert _value(_build(), "-bf") == "0"
+    for backend, encoder in (
+        ("nvidia", "h264_nvenc"),
+        ("intel", "h264_qsv"),
+        ("vaapi", "h264_vaapi"),
+        ("amd", "h264_amf"),
+    ):
+        _use_gpu(monkeypatch, backend, encoder)
+        cmd = _build()
+        assert _value(cmd, "-bf") == "0", encoder
+        assert cmd.index("-bf") > cmd.index("-c:v"), encoder

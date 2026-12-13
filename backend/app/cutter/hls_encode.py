@@ -199,6 +199,10 @@ def _video_args(info: dict) -> tuple[list[str], list[str]]:
             encode = _without_option(encode, "-pix_fmt")
 
     output = list(encode)
+    # No B-frames: with the edit list gone (see _FMP4_SEGMENT_OPTIONS) the
+    # reorder delay would start video 1-2 frames late.  A generic encoder
+    # option, so every encoder name above accepts it.
+    output += ["-bf", "0"]
     output += _FORCED_IDR_ARGS.get(encoder, [])
     if filters:
         output += ["-vf", ",".join(filters)]
