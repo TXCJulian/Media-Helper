@@ -241,10 +241,16 @@ _registry_lock = threading.Lock()
 _create_lock = threading.Lock()
 
 
-def _spawn(cmd: list[str]) -> subprocess.Popen:
-    """Start ffmpeg. stderr is drained by a thread; nothing reads stdout."""
+def _spawn(cmd: list[str], cwd: str) -> subprocess.Popen:
+    """Start ffmpeg in *cwd*. stderr is drained by a thread; nothing reads stdout.
+
+    *cwd* is the run directory: the hls muxer resolves the relative fMP4 init
+    name (``%v/init.mp4``) against ffmpeg's working directory, and the
+    backend's own working directory need not be writable.
+    """
     return subprocess.Popen(
         cmd,
+        cwd=cwd,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
@@ -556,7 +562,7 @@ def _launch(session: HlsSession, run: _Run) -> None:
     try:
         for rendition in session.renditions:
             os.makedirs(os.path.join(run.out_dir, rendition), exist_ok=True)
-        proc = _spawn(cmd)
+        proc = _spawn(cmd, run.out_dir)
     except Exception as exc:
         logger.warning(
             "Could not start HLS ffmpeg for job %s at segment %d: %s",

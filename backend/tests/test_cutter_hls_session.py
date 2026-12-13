@@ -146,7 +146,8 @@ def env(tmp_path, monkeypatch):
         builds.append((filepath, start_segment, out_dir, end))
         return ["ffmpeg", "-start", str(start_segment), out_dir]
 
-    def fake_spawn(cmd):
+    def fake_spawn(cmd, cwd):
+        assert cwd == cmd[-1]  # fake_build ends the command with the run dir
         proc = FakeProc(cmd)
         procs.append(proc)
         return proc
@@ -562,7 +563,8 @@ def test_spawn_uses_no_stdin_and_drains_stderr(monkeypatch):
         return SimpleNamespace()
 
     monkeypatch.setattr(hls.subprocess, "Popen", fake_popen)
-    hls._spawn(["ffmpeg", "-nostdin"])
+    hls._spawn(["ffmpeg", "-nostdin"], "/jobs/j1/hls/abc/run-1")
+    assert calls["cwd"] == "/jobs/j1/hls/abc/run-1"
     assert calls["stdin"] is subprocess.DEVNULL
     assert calls["stdout"] is subprocess.DEVNULL
     assert calls["stderr"] is subprocess.PIPE

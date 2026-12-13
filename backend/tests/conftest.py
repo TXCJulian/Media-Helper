@@ -107,7 +107,12 @@ def client(tmp_media_dir, tmp_path):
         importlib.reload(cutter_routes_mod)
         importlib.reload(main_mod)
 
-        with TestClient(main_mod.app) as c:
+        # The cutter's startup thread runs real GPU / tone-map detection when
+        # ffmpeg is installed; left running, it rewrites hwaccel's module state
+        # while later tests patch it. No test needs it.
+        with patch("app.core.hwaccel.warm_up", lambda: None), TestClient(
+            main_mod.app
+        ) as c:
             yield c
 
 

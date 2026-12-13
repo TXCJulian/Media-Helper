@@ -165,9 +165,9 @@ def test_segment_timestamps_splice_across_restart(media, jobs, tmp_path, monkeyp
     spawned = []
     real_spawn = hls._spawn
 
-    def spy(cmd):
+    def spy(cmd, cwd):
         spawned.append(int(cmd[cmd.index("-start_number") + 1]))
-        return real_spawn(cmd)
+        return real_spawn(cmd, cwd)
 
     monkeypatch.setattr(hls, "_spawn", spy)
     session, _ = _session(jobs, media["main"])
@@ -324,11 +324,11 @@ def test_missing_tail_segment_does_not_restart(media, jobs, tmp_path, monkeypatc
     spawned = []
     real_spawn = hls._spawn
 
-    def spawn(cmd):
+    def spawn(cmd, cwd):
         start = int(cmd[cmd.index("-start_number") + 1])
         spawned.append(start)
         base = cmd[cmd.index("-hls_segment_filename") + 1].rsplit("/%v/", 1)[0]
-        return _DropOnExit(real_spawn(cmd), os.path.join(base, "video", "2.m4s"))
+        return _DropOnExit(real_spawn(cmd, cwd), os.path.join(base, "video", "2.m4s"))
 
     monkeypatch.setattr(hls, "_spawn", spawn)
     monkeypatch.setattr(hls, "SEGMENT_WAIT_TIMEOUT", 60)
@@ -339,3 +339,20 @@ def test_missing_tail_segment_does_not_restart(media, jobs, tmp_path, monkeypatc
         assert f.read() == hls.EMPTY_SEGMENT
     assert get_segment_path(session, "audio1", 2)
     assert spawned == [1]
+
+
+def test_ffmpeg_writes_nothing_into_the_working_directory(
+    media, jobs, tmp_path, monkeypatch
+):
+    """The fMP4 init name is relative; ffmpeg resolves it against its cwd.
+
+    In the container the backend's cwd is not writable, so a run that did
+    not set its own cwd failed with "Permission denied" on every source.
+    """
+    cwd = tmp_path / "elsewhere"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    session, _ = _session(jobs, media["main"])
+    _first_pts(tmp_path, session, "video", 0, "v:0")
+    _first_pts(tmp_path, session, "audio1", 0, "a:0")
+    assert list(cwd.iterdir()) == []
