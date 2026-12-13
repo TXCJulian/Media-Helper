@@ -21,6 +21,7 @@ _backend: str = "off"  # "nvidia" | "intel" | "amd" | "vaapi" | "off"
 _available_encoders: set[str] = set()
 _detected = False  # True once detect_gpu() has completed
 _detect_lock = threading.Lock()  # Serializes lazy detection
+_tonemap_route: str | None = None  # set once by get_tonemap_route()
 
 # ---------------------------------------------------------------------------
 # GPU encoder mapping: CPU encoder -> {backend -> GPU encoder}
@@ -261,6 +262,160 @@ def detect_gpu() -> None:
         )
     finally:
         _detected = True
+
+
+# ---------------------------------------------------------------------------
+# HDR -> SDR (BT.709) tone mapping
+# ---------------------------------------------------------------------------
+# Output color settings shared by every route.
+_TONEMAP_LIBPLACEBO = (
+    "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:tonemapping=auto"
+)
+TONEMAP_VAAPI_FILTER = (
+    "tonemap_vaapi=format=nv12:matrix=bt709:primaries=bt709:transfer=bt709"
+)
+_TONEMAP_OPENCL_FILTER = (
+    "tonemap_opencl=tonemap=hable:desat=0:t=bt709:m=bt709:p=bt709:r=tv:format=nv12"
+)
+_OPENCL_DEVICE_ARGS = ["-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl"]
+
+# Tiny 10-bit PQ/BT.2020-tagged source each route is probed with.
+_TONEMAP_PROBE_SOURCE = (
+    "color=c=black:s=64x64,format=yuv420p10le,"
+    "setparams=color_trc=smpte2084:colorspace=bt2020nc:color_primaries=bt2020"
+)
+_TONEMAP_PROBE_TIMEOUT = 20  # libplacebo/OpenCL device init can take a few seconds
+
+
+def tonemap_device_args(route: str) -> list[str]:
+    """Input-side args (before ``-i``) a software-frame tone-map *route* needs."""
+    if route == "vaapi":
+        return ["-vaapi_device", config.VAAPI_DEVICE]
+    if route == "opencl":
+        return list(_OPENCL_DEVICE_ARGS)
+    return []
+
+
+def tonemap_filters(
+    route: str,
+    out_fmt: str = "yuv420p",
+    size: tuple[int, int] | None = None,
+) -> list[str]:
+    """Filters that tone-map software HDR frames to BT.709 SDR in *out_fmt*.
+
+    *size* ``(w, h)`` also scales, in the route's own scaler where it has
+    one (libplacebo, scale_vaapi, zscale).  The vaapi and opencl routes
+    upload to their device (see :func:`tonemap_device_args`) and download
+    again.  Returns ``[]`` for ``"none"``.
+    """
+    if route == "libplacebo":
+        dims = f"w={size[0]}:h={size[1]}:" if size else ""
+        return [f"libplacebo={dims}{_TONEMAP_LIBPLACEBO}:format={out_fmt}"]
+    if route == "vaapi":
+        chain = ["format=p010", "hwupload", TONEMAP_VAAPI_FILTER]
+        if size:
+            chain.append(f"scale_vaapi=w={size[0]}:h={size[1]}")
+        chain += ["hwdownload", "format=nv12"]
+    elif route == "opencl":
+        chain = [f"scale=w={size[0]}:h={size[1]}"] if size else []
+        chain += [
+            "format=p010",
+            "hwupload",
+            _TONEMAP_OPENCL_FILTER,
+            "hwdownload",
+            "format=nv12",
+        ]
+    elif route == "zscale":
+        dims = f"w={size[0]}:h={size[1]}:" if size else ""
+        chain = [
+            f"zscale={dims}t=linear:npl=100",
+            "format=gbrpf32le",
+            "zscale=p=bt709",
+            "tonemap=tonemap=hable:desat=0",
+            "zscale=t=bt709:m=bt709:r=tv",
+        ]
+    else:
+        return []
+    if chain[-1] != f"format={out_fmt}":
+        chain.append(f"format={out_fmt}")
+    return chain
+
+
+def _tonemap_candidates() -> tuple[str, ...]:
+    """Routes to probe, best first.  GPU routes are skipped with HWACCEL=off."""
+    if config.HWACCEL == "off":
+        return ("zscale",)
+    if _backend in ("vaapi", "intel"):
+        return ("libplacebo", "vaapi", "opencl", "zscale")
+    return ("libplacebo", "opencl", "zscale")
+
+
+def _probe_tonemap(route: str) -> bool:
+    """Run one tiny tone-map through *route*; True if ffmpeg succeeds."""
+    try:
+        result = subprocess.run(
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                *tonemap_device_args(route),
+                "-f",
+                "lavfi",
+                "-i",
+                _TONEMAP_PROBE_SOURCE,
+                "-frames:v",
+                "1",
+                "-vf",
+                ",".join(tonemap_filters(route)),
+                "-f",
+                "null",
+                "-",
+            ],
+            capture_output=True,
+            timeout=_TONEMAP_PROBE_TIMEOUT,
+            check=False,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def detect_tonemap_route() -> str:
+    """Probe the tone-map routes in preference order; ``"none"`` if none work."""
+    for route in _tonemap_candidates():
+        if _probe_tonemap(route):
+            logger.info("HDR tone mapping: %s", route)
+            return route
+        logger.info("HDR tone-map route %s probe failed", route)
+    logger.warning("HDR tone mapping unavailable: HDR previews will look washed out")
+    return "none"
+
+
+def get_tonemap_route() -> str:
+    """Return the cached tone-map route, probing it on first use.
+
+    One of ``"libplacebo"``, ``"vaapi"``, ``"opencl"``, ``"zscale"``, ``"none"``.
+    Never raises.
+    """
+    global _tonemap_route
+    if _tonemap_route is not None:
+        return _tonemap_route
+    _ensure_detected()  # the vaapi route depends on the backend
+    with _detect_lock:
+        if _tonemap_route is None:
+            try:
+                _tonemap_route = detect_tonemap_route()
+            except Exception:
+                logger.exception("HDR tone-map route detection failed")
+                _tonemap_route = "none"
+        return _tonemap_route
+
+
+def warm_up() -> None:
+    """Background startup detection: GPU backend, then the tone-map route."""
+    _ensure_detected()
+    get_tonemap_route()
 
 
 # ---------------------------------------------------------------------------

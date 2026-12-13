@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 def startup() -> None:
-    """Prepare the cutter: jobs directory, job migration, ffmpeg check, hwaccel probe."""
+    """Prepare the cutter: jobs directory, job migration, ffmpeg check, hwaccel + tone-map probe."""
     try:
         os.makedirs(config.CUTTER_JOBS_DIR, exist_ok=True)
     except OSError as e:
@@ -24,9 +24,11 @@ def startup() -> None:
     if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
         logger.error("Cutter feature requires ffmpeg and ffprobe on PATH")
     else:
-        from app.core.hwaccel import _ensure_detected
+        from app.core.hwaccel import warm_up
 
-        threading.Thread(target=_ensure_detected, daemon=True).start()
+        # GPU encoder detection, then the HDR tone-map route probe, so the
+        # first preview does not pay for either.
+        threading.Thread(target=warm_up, daemon=True).start()
 
 
 async def cleanup_loop():
