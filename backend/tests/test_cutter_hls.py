@@ -378,3 +378,29 @@ def test_probe_route_reports_can_remux_tracks(client, tmp_path, monkeypatch):
     assert resp.status_code == 200
     assert resp.json()["needs_hls"] is False
     assert resp.json()["can_remux_tracks"] is False
+
+
+def test_content_duration_retries_an_empty_end_probe(monkeypatch):
+    # ffprobe 9.1 sometimes prints no packets for -read_intervals with rc 0;
+    # one such run must not fall back to the inflated duration.
+    calls = []
+    outputs = iter(["", "0,11.360000,0.040000\n1,11.380000,0.021000\n"])
+
+    def run(cmd, *_args, **_kwargs):
+        calls.append(cmd)
+        return SimpleNamespace(returncode=0, stdout=next(outputs), stderr="")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    info = {"duration": 11.423, "start_time": 1.4, "container": "matroska,webm"}
+    assert abs(content_duration("x.mkv", info) - 10.001) < 1e-6
+    assert len(calls) == 2
+
+
+def test_content_duration_gives_up_after_three_empty_probes(monkeypatch, caplog):
+    calls = []
+    monkeypatch.setattr(subprocess, "run", _packets_run("", calls))
+    info = {"duration": 11.4, "start_time": 1.4, "container": "matroska,webm"}
+    assert content_duration("x.mkv", info) == 11.4
+    assert len(calls) == 3
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1

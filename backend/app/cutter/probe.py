@@ -34,6 +34,9 @@ _START_TIME_TOLERANCE = 0.05
 # How far before the probed end ffprobe starts reading packets to find the
 # real end of a Matroska file.
 _END_PROBE_WINDOW = 10.0
+# ffprobe (seen with 9.1) sometimes prints no packets for -read_intervals
+# while exiting 0; a retry reads them.
+_END_PROBE_ATTEMPTS = 3
 
 
 # File extensions browsers can play natively
@@ -305,7 +308,8 @@ def content_duration(filepath: str, info: dict) -> float:
     content length as the duration.  Matroska reports its Segment Duration,
     which ffmpeg's muxer writes as the end timestamp (start_time included)
     and mkvmerge as the length, so a Matroska source with start_time > 0 is
-    measured: ffprobe reads the packets near the end.  Falls back to the
+    measured: ffprobe reads the packets near the end, up to
+    ``_END_PROBE_ATTEMPTS`` times when a run finds none.  Falls back to the
     probed duration.
     """
     try:
@@ -330,6 +334,24 @@ def content_duration(filepath: str, info: dict) -> float:
         "csv=p=0",
         filepath,
     ]
+    for attempt in range(1, _END_PROBE_ATTEMPTS + 1):
+        end = _measure_end(cmd, filepath)
+        if end > start:
+            return end - start
+        logger.debug(
+            "End probe of %s found no packets (attempt %d)", filepath, attempt
+        )
+    logger.warning(
+        "Could not measure the end of %s after %d attempts; using the probed "
+        "duration",
+        filepath,
+        _END_PROBE_ATTEMPTS,
+    )
+    return duration
+
+
+def _measure_end(cmd: list[str], filepath: str) -> float:
+    """Run the end probe once; the latest packet end, or 0.0 if none."""
     try:
         result = subprocess.run(
             cmd,
@@ -342,29 +364,25 @@ def content_duration(filepath: str, info: dict) -> float:
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
-        logger.warning("Could not measure the end of %s", filepath, exc_info=True)
-        return duration
+        logger.debug("End probe of %s failed", filepath, exc_info=True)
+        return 0.0
     end = 0.0
-    if result.returncode == 0:
-        for line in (result.stdout or "").splitlines():
-            parts = line.strip().split(",")
-            if len(parts) < 3:
-                continue
-            try:
-                pts = float(parts[1])
-            except ValueError:
-                continue
-            try:
-                length = float(parts[2])
-            except ValueError:
-                length = 0.0
-            end = max(end, pts + length)
-    if end <= start:
-        logger.warning(
-            "Could not measure the end of %s; using the probed duration", filepath
-        )
-        return duration
-    return end - start
+    if result.returncode != 0:
+        return end
+    for line in (result.stdout or "").splitlines():
+        parts = line.strip().split(",")
+        if len(parts) < 3:
+            continue
+        try:
+            pts = float(parts[1])
+        except ValueError:
+            continue
+        try:
+            length = float(parts[2])
+        except ValueError:
+            length = 0.0
+        end = max(end, pts + length)
+    return end
 
 
 def needs_hls(info: dict) -> bool:
