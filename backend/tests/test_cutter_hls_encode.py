@@ -8,6 +8,8 @@ import pytest
 
 from app.core import hwaccel
 
+_REAL_HW_DECODE_WORKS = hwaccel.hw_decode_works
+
 
 @pytest.fixture(autouse=True)
 def _cpu_backend(monkeypatch):
@@ -16,6 +18,8 @@ def _cpu_backend(monkeypatch):
     monkeypatch.setattr(hwaccel, "_backend", "off")
     monkeypatch.setattr(hwaccel, "_available_encoders", set())
     monkeypatch.setattr(hwaccel, "_tonemap_route", "zscale")
+    # Hardware decode works unless a test says otherwise (no real ffmpeg).
+    monkeypatch.setattr(hwaccel, "hw_decode_works", lambda *_a: True)
 
 
 def _info(**overrides):
@@ -412,3 +416,100 @@ def test_start_at_or_after_the_end_is_refused():
         _build(start_segment=10, end=40.0)
     with pytest.raises(ValueError):
         _build(_info(duration=0))
+
+
+# ---------------------------------------------------------------------------
+# Hardware decode check: a GPU that can't decode the source (e.g. AV1 on a
+# Pascal card) must not get -hwaccel, or ffmpeg decodes no video at all.
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def _decode_cache(monkeypatch):
+    monkeypatch.setattr(hwaccel, "_hw_decode_ok", {})
+    monkeypatch.setattr(hwaccel, "hw_decode_works", _REAL_HW_DECODE_WORKS)
+
+
+def _decode_run(returncode=0, calls=None, raises=None):
+    def run(cmd, *_args, **_kwargs):
+        if calls is not None:
+            calls.append(cmd)
+        if raises is not None:
+            raise raises
+        return subprocess.CompletedProcess(cmd, returncode, "", "")
+
+    return run
+
+
+def test_hw_decode_works_probes_one_frame_and_caches(monkeypatch, _decode_cache):
+    monkeypatch.setattr(hwaccel, "_backend", "nvidia")
+    calls = []
+    monkeypatch.setattr(hwaccel.subprocess, "run", _decode_run(0, calls))
+    assert hwaccel.hw_decode_works("/m/a.mkv", "hevc", "yuv420p10le") is True
+    assert hwaccel.hw_decode_works("/m/b.mkv", "hevc", "yuv420p10le") is True
+    assert len(calls) == 1
+    cmd = calls[0]
+    assert "-xerror" in cmd
+    assert cmd[cmd.index("-frames:v") + 1] == "1"
+    assert cmd.index("-hwaccel") < cmd.index("-i")
+    assert cmd[cmd.index("-i") + 1] == "/m/a.mkv"
+
+
+def test_hw_decode_fails_on_error_exit(monkeypatch, _decode_cache):
+    monkeypatch.setattr(hwaccel, "_backend", "nvidia")
+    calls = []
+    monkeypatch.setattr(hwaccel.subprocess, "run", _decode_run(218, calls))
+    assert hwaccel.hw_decode_works("/m/a.mkv", "av1", "yuv420p10le") is False
+    assert hwaccel.hw_decode_works("/m/a.mkv", "av1", "yuv420p10le") is False
+    assert len(calls) == 1
+
+
+def test_hw_decode_key_includes_pix_fmt(monkeypatch, _decode_cache):
+    monkeypatch.setattr(hwaccel, "_backend", "nvidia")
+    calls = []
+    monkeypatch.setattr(hwaccel.subprocess, "run", _decode_run(0, calls))
+    hwaccel.hw_decode_works("/m/a.mkv", "h264", "yuv420p")
+    hwaccel.hw_decode_works("/m/b.mkv", "h264", "yuv420p10le")
+    assert len(calls) == 2
+
+
+def test_hw_decode_fails_closed_on_timeout(monkeypatch, _decode_cache):
+    monkeypatch.setattr(hwaccel, "_backend", "nvidia")
+    monkeypatch.setattr(
+        hwaccel.subprocess,
+        "run",
+        _decode_run(raises=subprocess.TimeoutExpired("ffmpeg", 15)),
+    )
+    assert hwaccel.hw_decode_works("/m/a.mkv", "hevc", "yuv420p") is False
+
+
+def test_hw_decode_never_probes_without_gpu(monkeypatch, _decode_cache):
+    calls = []
+    monkeypatch.setattr(hwaccel.subprocess, "run", _decode_run(0, calls))
+    assert hwaccel.hw_decode_works("/m/a.mkv", "hevc", "yuv420p") is False
+    assert calls == []
+
+
+def test_unsupported_hw_decode_drops_hwaccel(monkeypatch):
+    _use_gpu(monkeypatch, "nvidia", "h264_nvenc")
+    seen = []
+    monkeypatch.setattr(
+        hwaccel,
+        "hw_decode_works",
+        lambda path, codec, pix_fmt: seen.append((path, codec, pix_fmt)) or False,
+    )
+    cmd = _build(_info(video_codec="av1", video_pix_fmt="yuv420p10le"))
+    assert seen == [("/media/movie.mkv", "av1", "yuv420p10le")]
+    assert "-hwaccel" not in cmd
+    assert "-hwaccel_output_format" not in cmd
+    assert "scale_cuda" not in _video_filter(cmd)
+    assert _value(cmd, "-c:v") == "h264_nvenc"  # still encodes on the GPU
+
+
+def test_unsupported_hw_decode_keeps_vaapi_upload_device(monkeypatch):
+    _use_gpu(monkeypatch, "vaapi", "h264_vaapi")
+    monkeypatch.setattr(hwaccel, "hw_decode_works", lambda *_a: False)
+    cmd = _build(_info(video_codec="av1"))
+    assert "-hwaccel" not in cmd
+    assert "-vaapi_device" in cmd
+    assert cmd.index("-vaapi_device") < cmd.index("-i")
+    assert "hwupload" in _video_filter(cmd)
+    assert "scale_vaapi" not in _video_filter(cmd)

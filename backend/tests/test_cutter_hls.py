@@ -103,6 +103,23 @@ def test_probe_file_defaults_without_colour_keys(monkeypatch):
     assert info["color_primaries"] == ""
     assert info["is_hdr"] is False
     assert info["start_time"] == 0.0
+    assert info["video_pix_fmt"] == ""
+
+
+def test_probe_file_reports_video_pix_fmt(monkeypatch):
+    payload = {
+        "format": {"duration": "10"},
+        "streams": [
+            {
+                "index": 0,
+                "codec_type": "video",
+                "codec_name": "av1",
+                "pix_fmt": "yuv420p10le",
+            }
+        ],
+    }
+    monkeypatch.setattr(subprocess, "run", _fake_run(payload))
+    assert probe_file("x.mkv")["video_pix_fmt"] == "yuv420p10le"
 
 
 def test_probe_route_returns_needs_hls(client, tmp_path, monkeypatch):

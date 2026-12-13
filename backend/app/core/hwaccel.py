@@ -22,6 +22,10 @@ _available_encoders: set[str] = set()
 _detected = False  # True once detect_gpu() has completed
 _detect_lock = threading.Lock()  # Serializes lazy detection
 _tonemap_route: str | None = None  # set once by get_tonemap_route()
+# (backend, codec, pix_fmt) -> whether the GPU decodes it (hw_decode_works)
+_hw_decode_ok: dict[tuple[str, str, str], bool] = {}
+_hw_decode_lock = threading.Lock()
+_HW_DECODE_PROBE_TIMEOUT = 15
 
 # ---------------------------------------------------------------------------
 # GPU encoder mapping: CPU encoder -> {backend -> GPU encoder}
@@ -460,6 +464,73 @@ def get_hwaccel_input_args() -> list[str]:
     """Return FFmpeg input-side args for HW decoding (insert before ``-i``)."""
     _ensure_detected()
     return list(_HWACCEL_INPUT_ARGS.get(_backend, []))
+
+
+def hw_decode_works(filepath: str, codec: str, pix_fmt: str) -> bool:
+    """Return True if the GPU backend can decode this kind of video stream.
+
+    ``-hwaccel`` is not a fallback: when the GPU lacks the decoder (AV1 on a
+    Pascal card, 10-bit H.264 on any NVDEC, ...) ffmpeg may decode no video
+    at all and hang.  So decode one frame of *filepath* with ``-xerror`` the
+    first time a (backend, codec, pixel format) combination is seen, and
+    cache the answer.  A timeout or any error counts as "no".
+    """
+    _ensure_detected()
+    backend = _backend
+    hw_args = _HWACCEL_INPUT_ARGS.get(backend, [])
+    if not hw_args:
+        return False
+    key = (backend, (codec or "").lower(), (pix_fmt or "").lower())
+    with _hw_decode_lock:
+        cached = _hw_decode_ok.get(key)
+        if cached is not None:
+            return cached
+        cmd = [
+            "ffmpeg",
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-xerror",
+            *hw_args,
+            "-i",
+            filepath,
+            "-map",
+            "0:v:0",
+            "-frames:v",
+            "1",
+            "-f",
+            "null",
+            "-",
+        ]
+        try:
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=_HW_DECODE_PROBE_TIMEOUT,
+                stdin=subprocess.DEVNULL,
+                check=False,
+            )
+            ok = result.returncode == 0
+            detail = (result.stderr or "").strip().splitlines()[:1]
+        except (OSError, subprocess.SubprocessError) as e:
+            ok = False
+            detail = [str(e)]
+        _hw_decode_ok[key] = ok
+    if ok:
+        logger.info("Hardware decode (%s) works for %s %s", backend, key[1], key[2])
+    else:
+        logger.warning(
+            "Hardware decode (%s) unavailable for %s %s, decoding in software: %s",
+            backend,
+            key[1],
+            key[2] or "?",
+            detail[0] if detail else "no detail",
+        )
+    return ok
 
 
 def build_video_encode_args(

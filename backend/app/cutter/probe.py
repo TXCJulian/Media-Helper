@@ -264,6 +264,7 @@ def probe_file(filepath: str) -> dict:
     info: dict = {
         "duration": float(fmt.get("duration", 0)),
         "video_codec": video_stream.get("codec_name") if video_stream else None,
+        "video_pix_fmt": (video_stream.get("pix_fmt") or "") if video_stream else "",
         "audio_codec": first_audio["codec"] if first_audio else "unknown",
         "container": fmt.get("format_name", "unknown"),
         "bitrate": int(fmt.get("bit_rate", 0)),

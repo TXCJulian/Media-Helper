@@ -124,6 +124,11 @@ def _output_size(info: dict) -> tuple[int, int] | None:
     return None
 
 
+def _option_value(args: list[str], flag: str) -> str:
+    """Return the value following ``flag`` in an argument list."""
+    return args[args.index(flag) + 1]
+
+
 def _without_option(args: list[str], flag: str) -> list[str]:
     """Drop ``flag`` and its value from an argument list."""
     out: list[str] = []
@@ -139,7 +144,7 @@ def _without_option(args: list[str], flag: str) -> list[str]:
     return out
 
 
-def _video_args(info: dict) -> tuple[list[str], list[str]]:
+def _video_args(info: dict, filepath: str) -> tuple[list[str], list[str]]:
     """Return ``(input_args, output_args)`` for the video rendition."""
     encoder = hwaccel.resolve_video_encoder("libx264")
     backend = hwaccel.get_backend() if encoder != "libx264" else "off"
@@ -172,6 +177,7 @@ def _video_args(info: dict) -> tuple[list[str], list[str]]:
             "yuv420p",
         ]
         hw_input: list[str] = []
+        hw_decode = False
     else:
         encode = hwaccel.build_video_encode_args(
             "libx264",
@@ -181,12 +187,23 @@ def _video_args(info: dict) -> tuple[list[str], list[str]]:
         )
         encode = _without_option(encode, "-vf")  # vaapi upload goes in our chain
         hw_input = hwaccel.get_hwaccel_input_args()
+        hw_decode = bool(hw_input) and hwaccel.hw_decode_works(
+            filepath, codec, str(info.get("video_pix_fmt") or "")
+        )
+        if hw_input and not hw_decode:
+            # Software decode; VAAPI still needs its device for hwupload.
+            hw_input = (
+                ["-vaapi_device", _option_value(hw_input, "-vaapi_device")]
+                if "-vaapi_device" in hw_input
+                else []
+            )
 
     # Keep decoded frames on the GPU when a GPU filter has work to do and the
     # decoder is reliably hardware (otherwise frames come back to system
     # memory, as in the classic preview).
     gpu_frames = (
-        not rotated
+        hw_decode
+        and not rotated
         and codec in _GPU_FRAME_CODECS
         and (
             (backend == "nvidia" and route == "none" and size is not None)
@@ -273,7 +290,7 @@ def build_hls_command(
     input_args: list[str] = []
     video_out: list[str] = []
     if has_video:
-        input_args, video_out = _video_args(info)
+        input_args, video_out = _video_args(info, filepath)
 
     cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "warning", "-y"]
     cmd += input_args
