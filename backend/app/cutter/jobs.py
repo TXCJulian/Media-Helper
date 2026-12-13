@@ -20,12 +20,8 @@ from app.cutter.processes import (
     _job_has_active_operations,
     _preview_build_lock_guard,
     _preview_build_locks,
-    _preview_status,
-    _preview_status_guard,
     _remove_tree_with_retries,
     _safe_remove_file,
-    _transcode_lock_guard,
-    _transcode_locks,
 )
 
 logger = logging.getLogger(__name__)
@@ -45,12 +41,6 @@ def _clear_job_runtime_state(job_id: str) -> None:
         for key in stale_lock_keys:
             _preview_build_locks.pop(key, None)
 
-    status_prefix = f"{job_id}:"
-    with _preview_status_guard:
-        stale_keys = [key for key in _preview_status if key.startswith(status_prefix)]
-        for key in stale_keys:
-            _preview_status.pop(key, None)
-
     with _job_meta_lock_guard:
         _job_meta_locks.pop(job_id, None)
 
@@ -66,18 +56,13 @@ def get_job_meta_lock(job_id: str) -> threading.Lock:
 
 
 def _derive_job_status(meta: dict) -> str:
-    """Derive the job ``status`` from independent transcode flags.
+    """Return the job status, mapping stale transcoding statuses to ``ready``.
 
-    Uses ``full_transcode_active`` and ``audio_transcode_active`` booleans
-    so concurrent operations don't clobber each other's state.
+    Old jobs may still carry ``full_transcoding``/``audio_transcoding`` (and the
+    removed ``*_active`` flags); nothing transcodes in the background any more.
     """
-    if meta.get("full_transcode_active"):
-        return "full_transcoding"
-    if meta.get("audio_transcode_active"):
-        return "audio_transcoding"
     base = meta.get("status", "ready")
-    # Don't return a stale transcoding status when neither flag is set
-    if base in ("full_transcoding", "audio_transcoding"):
+    if base in ("transcoding", "full_transcoding", "audio_transcoding"):
         return "ready"
     return base
 
@@ -107,10 +92,6 @@ def create_job(
         "base": base,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "status": initial_status,
-        "preview_transcoded": False,
-        "audio_transcoded_tracks": [],
-        "full_transcode_active": False,
-        "audio_transcode_active": False,
         "browser_ready": False,
         "cut_settings": None,
         "output_files": [],
@@ -217,6 +198,7 @@ def list_jobs() -> list[dict]:
             continue
         meta = load_job_metadata(name)
         if meta:
+            meta["status"] = _derive_job_status(meta)
             if "browser_ready" not in meta:
                 try:
                     meta["browser_ready"] = _infer_browser_ready(meta)
@@ -272,9 +254,6 @@ def migrate_jobs() -> int:
         if meta.get("status") == "transcoding":
             meta["status"] = "full_transcoding"
 
-        # Add independent transcode flags
-        meta.setdefault("full_transcode_active", False)
-        meta.setdefault("audio_transcode_active", False)
         # On startup no transcodes are running; clear stale statuses
         if meta.get("status") in ("full_transcoding", "audio_transcoding"):
             meta["status"] = "ready"
@@ -364,29 +343,6 @@ def cleanup_old_jobs() -> None:
         for key in stale_keys:
             _preview_build_locks.pop(key, None)
 
-    with _preview_status_guard:
-        stale_keys = [
-            key
-            for key in _preview_status
-            if ":" in key and key.split(":", 1)[0] not in active_job_ids
-        ]
-        for key in stale_keys:
-            _preview_status.pop(key, None)
-
-    with _transcode_lock_guard:
-        stale_keys = [
-            key
-            for key in _transcode_locks
-            if not any(
-                os.path.normcase(key).startswith(
-                    os.path.normcase(os.path.join(config.CUTTER_JOBS_DIR, jid) + os.sep)
-                )
-                for jid in active_job_ids
-            )
-        ]
-        for key in stale_keys:
-            _transcode_locks.pop(key, None)
-
     with _job_meta_lock_guard:
         stale_keys = [jid for jid in _job_meta_locks if jid not in active_job_ids]
         for key in stale_keys:
@@ -396,8 +352,6 @@ def cleanup_old_jobs() -> None:
     _DICT_SIZE_WARN_THRESHOLD = 500
     for name, d in [
         ("_preview_build_locks", _preview_build_locks),
-        ("_preview_status", _preview_status),
-        ("_transcode_locks", _transcode_locks),
         ("_job_meta_locks", _job_meta_locks),
         ("_job_activity", _job_activity),
     ]:

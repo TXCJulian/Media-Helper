@@ -14,16 +14,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from app.core import config
 from app.core.paths import require_feature, validate_path
-from app.cutter.audio_preview import (
-    get_audio_track_preview,
-    get_track_preview,
-    get_track_remux,
-)
-from app.cutter.audio_transcode import (
-    get_audio_transcode_status,
-    start_background_audio_transcode,
-    wait_for_audio_transcode,
-)
+from app.cutter.audio_preview import get_track_remux
 from app.cutter import hls
 from app.cutter.cut import cut_file
 from app.cutter.jobs import (
@@ -36,11 +27,6 @@ from app.cutter.jobs import (
     list_jobs,
     load_job_metadata,
     save_job_metadata,
-)
-from app.cutter.preview import (
-    get_preview_path_if_ready,
-    get_preview_status,
-    start_background_transcode,
 )
 from app.cutter.probe import (
     get_ffmpeg_info,
@@ -350,9 +336,6 @@ def cutter_stream(
     file_id: str,
     request: Request,
     audio_stream: int | None = Query(None),
-    transcode: bool = Query(False),
-    audio_only: bool = Query(False),
-    transcode_audio_only: bool = Query(False),
 ):
     require_feature("cutter")
     try:
@@ -390,100 +373,7 @@ def cutter_stream(
     audio_streams = probe.get("audio_streams", [])
     default_audio_index = audio_streams[0].get("index") if audio_streams else None
 
-    # Reject conflicting parameters
-    if transcode_audio_only and (transcode or audio_only):
-        raise HTTPException(
-            status_code=400,
-            detail="transcode_audio_only cannot be combined with transcode or audio_only",
-        )
-
-    if transcode_audio_only:
-        if audio_stream is None:
-            raise HTTPException(
-                status_code=400,
-                detail="audio_stream required for audio-only transcode",
-            )
-        if not job_id:
-            raise HTTPException(
-                status_code=400,
-                detail="job_id required for audio-only transcode",
-            )
-        start_background_audio_transcode(resolved, audio_stream, job_id)
-
-        # Non-blocking: if the file is already ready, use it; otherwise
-        # return 409 so the client can poll /cutter/preview-status and retry.
-        audio_path = wait_for_audio_transcode(resolved, job_id, audio_stream, timeout=0)
-        if not audio_path:
-            status = get_audio_transcode_status(resolved, job_id, audio_stream)
-            if status.get("state") == "error":
-                logger.error(
-                    "Stream: audio-only transcode error state: %s",
-                    status.get("message"),
-                )
-                raise HTTPException(
-                    status_code=500,
-                    detail=status.get("message") or "Audio-only transcode failed",
-                )
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    "Audio preview not ready yet - poll "
-                    f"/cutter/preview-status/{file_id}"
-                    f"?audio_transcode_stream={audio_stream} and retry"
-                ),
-            )
-        resolved = audio_path
-    elif transcode and needs_tx:
-        if not job_id:
-            raise HTTPException(
-                status_code=400, detail="job_id required for transcoded preview"
-            )
-
-        start_background_transcode(resolved, job_id)
-        status = get_preview_status(resolved, job_id)
-        if status.get("state") == "error":
-            logger.error(
-                "Stream: cached preview error state: %s", status.get("message")
-            )
-            raise HTTPException(
-                status_code=500,
-                detail=status.get("message") or "Preview transcode failed",
-            )
-
-        # Serve the master preview if ready; otherwise return 409 so the
-        # frontend can poll /preview-status and retry when ready.
-        master_path = get_preview_path_if_ready(resolved, job_id)
-        if not master_path:
-            raise HTTPException(
-                status_code=409,
-                detail="Preview not ready yet - poll /cutter/preview-status and retry",
-            )
-        # If a specific audio track is requested, extract it from the master
-        if audio_stream is not None:
-            try:
-                if audio_only:
-                    logger.info(
-                        "Stream: extracting audio-only track %d from master",
-                        audio_stream,
-                    )
-                    resolved = get_audio_track_preview(
-                        master_path, audio_stream, resolved, job_id
-                    )
-                else:
-                    logger.info(
-                        "Stream: extracting full track %d from master %s",
-                        audio_stream,
-                        master_path,
-                    )
-                    resolved = get_track_preview(
-                        master_path, audio_stream, resolved, job_id
-                    )
-            except RuntimeError as e:
-                logger.error("Stream: track extraction failed: %s", e)
-                raise HTTPException(status_code=500, detail=str(e))
-        else:
-            resolved = master_path
-    elif (
+    if (
         audio_stream is not None
         and job_id
         and not needs_tx
@@ -582,87 +472,6 @@ def cutter_stream(
             **cache_headers,
         },
     )
-
-
-@router.get("/cutter/preview-status/{file_id}")
-def cutter_preview_status(
-    file_id: str,
-    audio_transcode_stream: int | None = Query(None),
-):
-    require_feature("cutter")
-    try:
-        source, job_id, base, path = decode_file_id(file_id)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-    resolved = resolve_cutter_path(path, source, job_id, base_label=base)
-    if not os.path.isfile(resolved):
-        raise HTTPException(status_code=404, detail="File not found")
-
-    # Audio-only transcode status - uses separate key, bypasses master preview check.
-    # Also kicks off the transcode if not already started, so polling alone is
-    # sufficient to start the work (matches master preview behavior).
-    if audio_transcode_stream is not None:
-        if not job_id:
-            raise HTTPException(
-                status_code=400,
-                detail="job_id required for audio transcode status",
-            )
-        try:
-            info = probe_file(resolved)
-            stream_indices = {s["index"] for s in info.get("audio_streams", [])}
-            if audio_transcode_stream not in stream_indices:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Audio stream index {audio_transcode_stream} not found. "
-                    f"Available: {sorted(stream_indices)}",
-                )
-        except RuntimeError:
-            pass  # Probe failed - let the transcode attempt handle it
-        start_background_audio_transcode(resolved, audio_transcode_stream, job_id)
-        return get_audio_transcode_status(resolved, job_id, audio_transcode_stream)
-
-    def _done_status() -> dict:
-        return {
-            "state": "done",
-            "ready": True,
-            "percent": 100.0,
-            "eta_seconds": 0.0,
-            "elapsed_seconds": 0.0,
-            "message": "",
-        }
-
-    # Fast path for active jobs: avoid expensive ffprobe on every poll.
-    if job_id:
-        status = get_preview_status(resolved, job_id)
-        if status.get("state") in {"running", "error"}:
-            return status
-        if status.get("state") == "done" and status.get("ready"):
-            return status
-
-        meta = load_job_metadata(job_id)
-        if meta and (meta.get("browser_ready") or meta.get("preview_transcoded")):
-            return _done_status()
-
-    try:
-        probe = probe_file(resolved)
-    except RuntimeError as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-    if not needs_transcoding(
-        probe.get("audio_codec", "unknown"),
-        resolved,
-        probe.get("video_codec", "") or "",
-    ):
-        return _done_status()
-
-    if not job_id:
-        raise HTTPException(
-            status_code=400, detail="job_id required for transcoded preview"
-        )
-
-    start_background_transcode(resolved, job_id)
-    return get_preview_status(resolved, job_id)
 
 
 @router.post("/cutter/upload")

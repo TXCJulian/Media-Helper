@@ -811,7 +811,8 @@ class TestCutterStreamValidation:
         assert resp.status_code == 200
         assert resp.content == b"demo"
 
-    def test_cutter_stream_does_not_transcode_without_flag(self, client, tmp_path, monkeypatch):
+    def test_stream_rejects_removed_params_gracefully(self, client, tmp_path, monkeypatch):
+        """The removed transcode params are unknown query params: ignored, direct playback."""
         import app.cutter.routes as cutter_routes_mod
 
         media_file = tmp_path / "clip.mkv"
@@ -833,118 +834,19 @@ class TestCutterStreamValidation:
             },
         )
         monkeypatch.setattr(cutter_routes_mod, "needs_transcoding", lambda *_args, **_kwargs: True)
-        transcode_called = False
 
-        def _no_transcode(*_args, **_kwargs):
-            nonlocal transcode_called
-            transcode_called = True
+        for params in (
+            {"transcode": "true"},
+            {"audio_only": "true", "audio_stream": 1},
+            {"transcode_audio_only": "true", "audio_stream": 1},
+        ):
+            resp = client.get("/cutter/stream/demo", params=params)
+            assert resp.status_code == 200, params
+            assert resp.content == b"demo"
 
-        monkeypatch.setattr(cutter_routes_mod, "start_background_transcode", _no_transcode)
-
-        resp = client.get("/cutter/stream/demo")
-        assert resp.status_code == 200
-        assert resp.content == b"demo"
-        assert not transcode_called, "start_background_transcode should not be called without transcode=true"
-
-    def test_cutter_stream_transcodes_when_flag_enabled(self, client, tmp_path, monkeypatch):
-        import app.cutter.routes as cutter_routes_mod
-
-        media_file = tmp_path / "clip.mkv"
-        preview_file = tmp_path / "preview.mp4"
-        media_file.write_bytes(b"orig")
-        preview_file.write_bytes(b"preview")
-
+    def test_preview_status_route_gone(self, client, monkeypatch):
         monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
-        monkeypatch.setattr(cutter_routes_mod, "decode_file_id", lambda _file_id: ("server", "job-1", "", "clip.mkv"))
-        monkeypatch.setattr(
-            cutter_routes_mod,
-            "resolve_cutter_path",
-            lambda _path, _source, _job_id="", base_label="": str(media_file),
-        )
-        monkeypatch.setattr(
-            cutter_routes_mod,
-            "probe_file",
-            lambda _path: {
-                "audio_codec": "dts",
-                "audio_streams": [{"index": 1}],
-            },
-        )
-        monkeypatch.setattr(cutter_routes_mod, "needs_transcoding", lambda *_args, **_kwargs: True)
-        monkeypatch.setattr(cutter_routes_mod, "get_preview_status", lambda *_args, **_kwargs: {"state": "idle"})
-        monkeypatch.setattr(cutter_routes_mod, "get_preview_path_if_ready", lambda *_args, **_kwargs: str(preview_file))
-        transcode_called = False
-
-        def _fake_transcode(*_args, **_kwargs):
-            nonlocal transcode_called
-            transcode_called = True
-
-        monkeypatch.setattr(cutter_routes_mod, "start_background_transcode", _fake_transcode)
-
-        resp = client.get("/cutter/stream/demo", params={"transcode": "true"})
-        assert resp.status_code == 200
-        assert resp.content == b"preview"
-        assert transcode_called, "start_background_transcode should be called when transcode=true"
-
-    def test_stream_returns_409_when_preview_not_ready(self, client, tmp_path, monkeypatch):
-        import app.cutter.routes as cutter_routes_mod
-
-        media_file = tmp_path / "clip.mp4"
-        media_file.write_bytes(b"demo")
-
-        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
-        monkeypatch.setattr(cutter_routes_mod, "decode_file_id", lambda _file_id: ("server", "job-1", "", "clip.mp4"))
-        monkeypatch.setattr(
-            cutter_routes_mod,
-            "resolve_cutter_path",
-            lambda _path, _source, _job_id="", base_label="": str(media_file),
-        )
-        monkeypatch.setattr(
-            cutter_routes_mod,
-            "probe_file",
-            lambda _path: {
-                "audio_codec": "dts",
-                "audio_streams": [{"index": 1}],
-            },
-        )
-        monkeypatch.setattr(cutter_routes_mod, "needs_transcoding", lambda *_args, **_kwargs: True)
-        monkeypatch.setattr(cutter_routes_mod, "get_preview_status", lambda *_args, **_kwargs: {"state": "idle"})
-        monkeypatch.setattr(cutter_routes_mod, "get_preview_path_if_ready", lambda *_args, **_kwargs: None)
-        monkeypatch.setattr(cutter_routes_mod, "start_background_transcode", lambda *_args, **_kwargs: None)
-
-        resp = client.get("/cutter/stream/demo", params={"transcode": "true"})
-        assert resp.status_code == 409
-
-
-class TestCutterPreviewStatus:
-    def test_preview_status_non_transcoding_is_done(self, client, tmp_path, monkeypatch):
-        import app.cutter.routes as cutter_routes_mod
-
-        media_file = tmp_path / "clip.mp4"
-        media_file.write_bytes(b"demo")
-
-        monkeypatch.setattr("app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"})
-        monkeypatch.setattr(cutter_routes_mod, "decode_file_id", lambda _file_id: ("server", "", "", "clip.mp4"))
-        monkeypatch.setattr(
-            cutter_routes_mod,
-            "resolve_cutter_path",
-            lambda _path, _source, _job_id="", base_label="": str(media_file),
-        )
-        monkeypatch.setattr(
-            cutter_routes_mod,
-            "probe_file",
-            lambda _path: {
-                "audio_codec": "aac",
-                "audio_streams": [{"index": 1}],
-            },
-        )
-        monkeypatch.setattr(cutter_routes_mod, "needs_transcoding", lambda *_args, **_kwargs: False)
-
-        resp = client.get("/cutter/preview-status/demo")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["state"] == "done"
-        assert data["ready"] is True
-        assert data["percent"] == 100.0
+        assert client.get("/cutter/preview-status/demo").status_code == 404
 
 
 class TestCutterDeleteJob:

@@ -1884,59 +1884,6 @@
           "summary": "Cutter Save To Source"
         }
       },
-      "/cutter/preview-status/{file_id}": {
-        "get": {
-          "operationId": "cutter_preview_status_cutter_preview_status__file_id__get",
-          "parameters": [
-            {
-              "in": "path",
-              "name": "file_id",
-              "required": true,
-              "schema": {
-                "title": "File Id",
-                "type": "string"
-              }
-            },
-            {
-              "in": "query",
-              "name": "audio_transcode_stream",
-              "required": false,
-              "schema": {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Audio Transcode Stream"
-              }
-            }
-          ],
-          "responses": {
-            "200": {
-              "content": {
-                "application/json": {
-                  "schema": {}
-                }
-              },
-              "description": "Successful Response"
-            },
-            "422": {
-              "content": {
-                "application/json": {
-                  "schema": {
-                    "$ref": "#/components/schemas/HTTPValidationError"
-                  }
-                }
-              },
-              "description": "Validation Error"
-            }
-          },
-          "summary": "Cutter Preview Status"
-        }
-      },
       "/cutter/probe": {
         "get": {
           "operationId": "cutter_probe_cutter_probe_get",
@@ -2055,36 +2002,6 @@
                   }
                 ],
                 "title": "Audio Stream"
-              }
-            },
-            {
-              "in": "query",
-              "name": "transcode",
-              "required": false,
-              "schema": {
-                "default": false,
-                "title": "Transcode",
-                "type": "boolean"
-              }
-            },
-            {
-              "in": "query",
-              "name": "audio_only",
-              "required": false,
-              "schema": {
-                "default": false,
-                "title": "Audio Only",
-                "type": "boolean"
-              }
-            },
-            {
-              "in": "query",
-              "name": "transcode_audio_only",
-              "required": false,
-              "schema": {
-                "default": false,
-                "title": "Transcode Audio Only",
-                "type": "boolean"
               }
             }
           ],
@@ -3347,12 +3264,6 @@
       "/cutter/jobs/{job_id}/save/{filename}",
       [
         "POST"
-      ]
-    ],
-    [
-      "/cutter/preview-status/{file_id}",
-      [
-        "GET"
       ]
     ],
     [

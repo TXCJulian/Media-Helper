@@ -111,10 +111,9 @@ More companion services following this pattern may be added as GPU-heavy feature
 - Video re-encoding support (H.264, H.265, VP9, AV1) with keep-quality option
 - Stream copy mode for lossless, instant cuts
 - Server file browser or direct file upload (up to 50 GB)
-- Automatic browser preview transcoding for non-compatible formats
-- Three preview modes for problematic files: original playback, transcode audio only, and full transcode
-- Non-blocking preview generation workflow (status polling + retry)
-- Per-track preview caching for audio-only transcode artifacts
+- Files browsers cannot play (HEVC, DTS/AC3 audio, HDR, 4K and similar) are converted on the fly while you watch: H.264 SDR up to 1080p, with HDR tone-mapped to SDR and GPU encoding used when available. There is nothing to wait for or to pick, and no converted copy of the whole file is made
+- Jump anywhere in a converted file: seeking to any point (for example minute 40) starts the conversion there, and switching audio tracks keeps working
+- "Wide layout" toggle in the cutter header uses the full window width instead of the default width cap; the choice is remembered in your browser
 - Job-based workflow with persistent state and output downloads
 - Save output files back to the source directory
 - Real-time cut progress streaming via SSE
@@ -450,8 +449,8 @@ The application expects the following structure in your media directory:
 | `GET` | `/cutter/probe` | Probe file metadata with ffprobe (query: `path`, `source`, `job_id`) |
 | `GET` | `/cutter/waveform` | Generate audio waveform data (query: `path`, `source`, `job_id`, `peaks`) |
 | `GET` | `/cutter/thumbnails` | Generate video thumbnail strip (query: `path`, `source`, `job_id`, `count`) |
-| `GET` | `/cutter/stream/{file_id}` | Stream/preview media (query: `audio_stream`, `transcode`, `audio_only`, `transcode_audio_only`) |
-| `GET` | `/cutter/preview-status/{file_id}` | Check preview transcode progress (query: `audio_transcode_stream`) |
+| `GET` | `/cutter/stream/{file_id}` | Stream/preview media (query: `audio_stream`) |
+| `GET` | `/cutter/hls/{file_id}/master.m3u8` | On-the-fly HLS preview for files browsers cannot play (also `{rendition}.m3u8`, `{rendition}/init.mp4`, `{rendition}/{n}.m4s`) |
 | `POST` | `/cutter/upload` | Upload a file to a cutter job |
 | `POST` | `/cutter/jobs` | Create a new cutter job |
 | `GET` | `/cutter/jobs` | List all cutter jobs |
@@ -620,9 +619,9 @@ Media-Helper/
 │   │   │   ├── cut.py                  # Cut execution
 │   │   │   ├── probe.py                # ffprobe helpers
 │   │   │   ├── processes.py            # Child process tracking
-│   │   │   ├── preview.py              # Video preview
-│   │   │   ├── audio_preview.py        # Audio preview
-│   │   │   ├── audio_transcode.py      # Audio-only transcode
+│   │   │   ├── preview.py              # Preview cache key
+│   │   │   ├── audio_preview.py        # Per-track audio remux
+│   │   │   ├── hls.py                  # On-the-fly HLS preview
 │   │   │   ├── thumbnails.py           # Thumbnail strip
 │   │   │   └── waveform.py             # Waveform data
 │   │   ├── downloader/                 # Queue-backed yt-dlp downloads
@@ -649,7 +648,7 @@ Media-Helper/
 │   │       ├── rules.py
 │   │       ├── swap.py                 # Output swap + orphan sweep
 │   │       └── watcher.py
-│   ├── tests/                          # pytest test suite (incl. hwaccel + audio-only transcode)
+│   ├── tests/                          # pytest test suite (incl. hwaccel + HLS preview)
 │   ├── Dockerfile
 │   ├── pyproject.toml                  # Dependency ranges (uv project)
 │   └── uv.lock                         # Hashed pins installed by CI and the image
@@ -742,12 +741,10 @@ docker compose logs helper-backend
 # 4. ffmpeg/ffprobe unavailable in backend container
 ```
 
-### Cutter preview stuck in loading/transcoding state
+### Cutter preview stuck loading or stuttering
 
-1. Check preview status directly: `curl "http://localhost:3332/cutter/preview-status/<file_id>"`
-2. For audio-only transcode mode, include stream index: `curl "http://localhost:3332/cutter/preview-status/<file_id>?audio_transcode_stream=1"`
-3. A `409` from `/cutter/stream/<file_id>` means preview generation is still in progress (expected); keep polling status and retry stream request.
-4. Inspect backend logs for ffmpeg/hwaccel errors: `docker compose logs helper-backend`
+1. Converted previews are encoded live, so playback can only run as fast as the encoder. If a file keeps buffering, check that GPU encoding is available (see the next section); CPU encoding of 4K sources can be slower than real time.
+2. Inspect backend logs for ffmpeg/hwaccel errors: `docker compose logs helper-backend`
 
 ### Cutter hardware acceleration not used
 

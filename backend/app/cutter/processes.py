@@ -261,13 +261,8 @@ def _remove_tree_with_retries(job_dir: str) -> None:
             time.sleep(_DELETE_RETRY_DELAY * (attempt + 1))
 
 
-# Track in-progress background transcodes to avoid duplicates
-_transcode_locks: dict[str, threading.Event] = {}
-_transcode_lock_guard = threading.Lock()
 _preview_build_locks: dict[str, threading.Lock] = {}
 _preview_build_lock_guard = threading.Lock()
-_preview_status: dict[str, dict] = {}
-_preview_status_guard = threading.Lock()
 _job_activity: dict[str, _JobActivityState] = {}
 _job_activity_guard = threading.Lock()
 
