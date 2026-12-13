@@ -1,10 +1,16 @@
 import { useRef, useState, useEffect, useCallback } from 'react'
+import Hls from 'hls.js'
 import WaveformBar from '@/components/cutter/WaveformBar'
 import ThumbnailStrip from '@/components/cutter/ThumbnailStrip'
 
+export type PlayerSource = { kind: 'direct'; url: string } | { kind: 'hls'; url: string }
+
 interface MediaPlayerProps {
-  streamUrl: string
-  audioUrl?: string
+  source: PlayerSource
+  /** Position of the selected audio track in the HLS master (= position in probe.audio_streams). */
+  hlsAudioStreamIndex: number | null
+  /** Called when a direct source errors before playback started; the parent switches to HLS. */
+  onDirectPlaybackFailed: () => void
   isVideo: boolean
   peaks: number[]
   duration: number
@@ -16,11 +22,21 @@ interface MediaPlayerProps {
   onInPointChange: (time: number) => void
   onOutPointChange: (time: number) => void
   thumbnailUrl?: string
-  needsTranscoding?: boolean
-  transcodePercent?: number
-  transcodeEtaSeconds?: number | null
-  transcodeState?: 'idle' | 'running' | 'done' | 'error'
-  transcodeMessage?: string
+}
+
+// After a seek the backend may answer a segment request with 503 + Retry-After
+// (or hold it) while ffmpeg catches up. hls.js ignores Retry-After, so give the
+// first byte up to 90 s and retry errors for ~40 s instead of the defaults
+// (10 s / 6 retries) so a slow restart is not reported as a fatal error.
+const HLS_CONFIG = {
+  fragLoadPolicy: {
+    default: {
+      maxTimeToFirstByteMs: 90_000,
+      maxLoadTimeMs: 120_000,
+      timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 },
+      errorRetry: { maxNumRetry: 12, retryDelayMs: 1000, maxRetryDelayMs: 4000 },
+    },
+  },
 }
 
 function formatTime(seconds: number): string {
@@ -30,27 +46,16 @@ function formatTime(seconds: number): string {
   return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':')
 }
 
-function formatEta(seconds: number): string {
-  const total = Math.max(0, Math.round(seconds))
-  const h = Math.floor(total / 3600)
-  const m = Math.floor((total % 3600) / 60)
-  const s = total % 60
-
-  if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`
-  if (m > 0) return `${m}m ${String(s).padStart(2, '0')}s`
-  return `${s}s`
-}
-
 const MEDIA_ERROR_CODE_LABELS = ['', 'ABORTED', 'NETWORK', 'DECODE', 'SRC_NOT_SUPPORTED']
 
 const MEDIA_ERROR_HINTS: Array<{ match: RegExp; hint: string }> = [
   {
     match: /DEMUXER_ERROR_NO_SUPPORTED_STREAMS|no supported streams/i,
-    hint: 'This file likely uses a video or audio codec your browser cannot decode. Try enabling Transcoded Preview.',
+    hint: 'This file likely uses a video or audio codec your browser cannot decode.',
   },
   {
     match: /SRC_NOT_SUPPORTED|NotSupportedError/i,
-    hint: 'The browser cannot play this media source directly. Try enabling Transcoded Preview.',
+    hint: 'The browser cannot play this media source directly.',
   },
   {
     match: /DECODE|decode|corrupt|invalid data/i,
@@ -68,7 +73,7 @@ function getFriendlyMediaError(technical: string, code: number): string {
   }
 
   if (code === 4) {
-    return 'This media format is not supported by your browser. Try enabling Transcoded Preview.'
+    return 'This media format is not supported by your browser.'
   }
   if (code === 3) {
     return 'The browser could not decode the media stream. The codec or profile may not be supported.'
@@ -84,8 +89,9 @@ function getFriendlyMediaError(technical: string, code: number): string {
 }
 
 export default function MediaPlayer({
-  streamUrl,
-  audioUrl,
+  source,
+  hlsAudioStreamIndex,
+  onDirectPlaybackFailed,
   isVideo,
   peaks,
   duration,
@@ -97,21 +103,15 @@ export default function MediaPlayer({
   onInPointChange,
   onOutPointChange,
   thumbnailUrl,
-  needsTranscoding,
-  transcodePercent,
-  transcodeEtaSeconds,
-  transcodeState,
-  transcodeMessage,
 }: MediaPlayerProps) {
   const END_TOLERANCE_SECONDS = 0.05
-  const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null)
-  const audioRef = useRef<HTMLAudioElement | null>(null)
+  // Audio-only sources also play in a (hidden) <video>: hls.js needs a video element.
+  const mediaRef = useRef<HTMLVideoElement | null>(null)
+  const hlsRef = useRef<Hls | null>(null)
+  const playbackStartedRef = useRef(false)
+  const onDirectFailedRef = useRef(onDirectPlaybackFailed)
+  onDirectFailedRef.current = onDirectPlaybackFailed
   const volumeControlRef = useRef<HTMLDivElement | null>(null)
-  const isDualMode = !!audioUrl
-  // In audio-only transcode mode, the main streamUrl is the original file
-  // (no transcode=true) so it's safe to load immediately.  In full transcode
-  // mode the streamUrl itself depends on the backend preview being ready.
-  const streamNeedsTranscode = streamUrl?.includes('transcode=true') ?? false
   const rafRef = useRef<number>(0)
   const inPointRef = useRef(inPoint)
   const outPointRef = useRef(outPoint)
@@ -122,12 +122,7 @@ export default function MediaPlayer({
     return saved != null ? parseFloat(saved) : 1
   })
   const [muted, setMuted] = useState(false)
-  const [isMediaReady, setIsMediaReady] = useState(!needsTranscoding)
   const [loadedAspectRatio, setLoadedAspectRatio] = useState<string | null>(null)
-  // Backend is still producing the file - don't let the browser request it yet
-  const isTranscodeRunning =
-    needsTranscoding && transcodeState !== 'done' && transcodeState !== 'error'
-  const isTranscoding = needsTranscoding && (!isMediaReady || isTranscodeRunning)
   const fallbackAspectRatio =
     sourceAspectRatio && sourceAspectRatio.trim().length > 0
       ? sourceAspectRatio
@@ -141,7 +136,7 @@ export default function MediaPlayer({
     outPointRef.current = outPoint
   }, [inPoint, outPoint])
 
-  const enforceTrimBounds = useCallback((el: HTMLVideoElement | HTMLAudioElement): boolean => {
+  const enforceTrimBounds = useCallback((el: HTMLVideoElement): boolean => {
     const start = inPointRef.current
     const end = outPointRef.current
 
@@ -173,12 +168,6 @@ export default function MediaPlayer({
         return
       }
       enforceTrimBounds(el)
-      // Keep separate audio element in sync with video
-      const audioEl = audioRef.current
-      if (audioEl) {
-        const drift = Math.abs(audioEl.currentTime - el.currentTime)
-        if (drift > 0.1) audioEl.currentTime = el.currentTime
-      }
       setCurrentTime(el.currentTime)
       rafRef.current = requestAnimationFrame(tick)
     }
@@ -195,18 +184,13 @@ export default function MediaPlayer({
   // Clean up RAF on unmount
   useEffect(() => stopLoop, [stopLoop])
 
-  // Sync volume to media element (or audio element in dual mode)
+  // Sync volume to the media element
   useEffect(() => {
-    if (isDualMode) {
-      if (mediaRef.current) mediaRef.current.muted = true
-      if (audioRef.current) audioRef.current.volume = muted ? 0 : volume
-    } else {
-      if (mediaRef.current) {
-        mediaRef.current.muted = false
-        mediaRef.current.volume = muted ? 0 : volume
-      }
+    if (mediaRef.current) {
+      mediaRef.current.muted = false
+      mediaRef.current.volume = muted ? 0 : volume
     }
-  }, [volume, muted, isDualMode])
+  }, [volume, muted])
 
   // Persist volume to localStorage
   useEffect(() => {
@@ -239,70 +223,88 @@ export default function MediaPlayer({
     }
   }, [adjustVolumeByWheel])
 
-  // Reset ready/error state and force media reload when stream URL changes.
-  // Skip loading while the backend is still transcoding to avoid premature
-  // requests that block on the server.
+  // Reset state and (re)attach the source whenever it changes. Direct sources
+  // use the element's src; HLS sources go through hls.js (or the browser's
+  // native HLS, e.g. Safari). The instance is destroyed on change and unmount.
   useEffect(() => {
     setMediaError('')
     setLoadedAspectRatio(null)
-    if (needsTranscoding) setIsMediaReady(false)
+    playbackStartedRef.current = false
     const el = mediaRef.current
     if (el) {
       el.pause()
       setIsPlaying(false)
       stopLoop()
     }
-    // Don't load the new URL while the backend is still transcoding
-    if (isTranscodeRunning && streamNeedsTranscode) return
-    if (el) {
-      el.load()
-      setCurrentTime(0)
-    }
-  }, [streamUrl, needsTranscoding, isTranscodeRunning, streamNeedsTranscode, stopLoop])
-
-  // Sync separate audio element when audioUrl changes (track switch)
-  // or when transcode finishes (isTranscodeRunning goes false).
-  useEffect(() => {
-    if (isTranscodeRunning) return
-    const audioEl = audioRef.current
-    const videoEl = mediaRef.current
-    if (!audioEl || !audioUrl) return
-    audioEl.load()
-    if (videoEl) {
-      audioEl.currentTime = videoEl.currentTime
-      if (!videoEl.paused) audioEl.play().catch(() => {})
-    }
-  }, [audioUrl, isTranscodeRunning])
-
-  // Reset cursor to 00:00 after audio transcode completes to prevent
-  // video/audio desync from playback during the transcode.
-  const prevTranscodeState = useRef(transcodeState)
-  useEffect(() => {
-    const prev = prevTranscodeState.current
-    prevTranscodeState.current = transcodeState
-    if (prev != null && prev !== 'done' && transcodeState === 'done') {
-      const el = mediaRef.current
+    if (source.kind === 'direct') {
       if (el) {
-        el.pause()
-        el.currentTime = 0
+        el.load()
+        setCurrentTime(0)
+      }
+      return
+    }
+    if (!el) return
+    setCurrentTime(0)
+    if (Hls.isSupported()) {
+      const hls = new Hls(HLS_CONFIG)
+      hlsRef.current = hls
+      let recovered = false
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (!data.fatal) return
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) {
+          recovered = true
+          hls.recoverMediaError()
+          return
+        }
+        const technical = data.details ?? data.type
+        const friendly =
+          data.type === Hls.ErrorTypes.NETWORK_ERROR
+            ? 'The preview stream could not be loaded due to a network or server issue. Retry in a moment.'
+            : 'The preview stream could not be played.'
+        setMediaError(`${friendly}\nPreview error: ${technical}`)
         setIsPlaying(false)
         stopLoop()
+        console.error('[MediaPlayer]', 'hls', technical, 'src:', source.url)
+      })
+      hls.loadSource(source.url)
+      hls.attachMedia(el)
+      return () => {
+        hls.destroy()
+        if (hlsRef.current === hls) hlsRef.current = null
       }
-      if (audioRef.current) audioRef.current.currentTime = 0
-      setCurrentTime(0)
     }
-  }, [transcodeState, stopLoop])
+    if (el.canPlayType('application/vnd.apple.mpegurl')) {
+      el.src = source.url
+      el.load()
+      return () => {
+        el.removeAttribute('src')
+        el.load()
+      }
+    }
+    setMediaError('This browser cannot play the converted preview (no HLS support).')
+  }, [source.kind, source.url, stopLoop])
+
+  // Switch the HLS audio rendition; renditions follow probe.audio_streams order.
+  useEffect(() => {
+    const hls = hlsRef.current
+    if (!hls || hlsAudioStreamIndex == null) return
+    const apply = () => {
+      if (hls.audioTrack !== hlsAudioStreamIndex) hls.audioTrack = hlsAudioStreamIndex
+    }
+    apply()
+    hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, apply)
+    return () => {
+      hls.off(Hls.Events.AUDIO_TRACKS_UPDATED, apply)
+    }
+  }, [hlsAudioStreamIndex, source.kind, source.url])
 
   // ── Play / Pause toggle ───────────────────────────────────────
   const togglePlay = useCallback(() => {
     const el = mediaRef.current
     if (!el) return
 
-    const audioEl = audioRef.current
-
     if (isPlaying) {
       el.pause()
-      audioEl?.pause()
       setIsPlaying(false)
       stopLoop()
     } else {
@@ -313,11 +315,7 @@ export default function MediaPlayer({
         el.ended
       ) {
         el.currentTime = inPoint
-        if (audioEl) audioEl.currentTime = inPoint
         setCurrentTime(inPoint)
-      }
-      if (audioEl) {
-        audioEl.currentTime = el.currentTime
       }
       const playPromise = el.play()
       if (playPromise && typeof playPromise.then === 'function') {
@@ -325,12 +323,10 @@ export default function MediaPlayer({
           .then(() => {
             setIsPlaying(true)
             startLoop()
-            audioEl?.play().catch(() => {})
           })
           .catch(() => {
             setIsPlaying(false)
             stopLoop()
-            audioEl?.pause()
           })
       } else {
         setIsPlaying(true)
@@ -344,13 +340,11 @@ export default function MediaPlayer({
     const el = mediaRef.current
     if (!el) return
     el.currentTime = inPoint
-    if (audioRef.current) audioRef.current.currentTime = inPoint
     setCurrentTime(inPoint)
   }, [inPoint])
 
   // ── Sync when media ends or pauses externally ─────────────────
   const handlePause = useCallback(() => {
-    audioRef.current?.pause()
     setIsPlaying(false)
     stopLoop()
   }, [stopLoop])
@@ -379,10 +373,6 @@ export default function MediaPlayer({
 
     const start = inPointRef.current
     el.currentTime = start
-    if (audioRef.current) {
-      audioRef.current.currentTime = start
-      audioRef.current.play().catch(() => {})
-    }
     setCurrentTime(start)
 
     const playPromise = el.play()
@@ -404,19 +394,6 @@ export default function MediaPlayer({
 
   const [mediaError, setMediaError] = useState<string>('')
 
-  const isPreparingPostTranscode = isTranscoding && transcodeState === 'done'
-  const transcodingProgress = Number.isFinite(transcodePercent)
-    ? Math.max(0, Math.min(100, transcodePercent ?? 0))
-    : 0
-  const transcodingPercentLabel = `${transcodingProgress.toFixed(1)}%`
-  const transcodingEtaLabel =
-    transcodeEtaSeconds != null && Number.isFinite(transcodeEtaSeconds)
-      ? formatEta(transcodeEtaSeconds)
-      : null
-  const transcodingTitle = isPreparingPostTranscode ? 'Preparing stream' : 'Transcoding preview'
-  const transcodingDetailMessage =
-    transcodeMessage?.trim() || 'Generating browser-compatible preview'
-
   const handleMediaError = useCallback(() => {
     const el = mediaRef.current
     if (!el) return
@@ -428,19 +405,23 @@ export default function MediaPlayer({
           return `${friendly}\nMedia error ${err.code}: ${technical}`
         })()
       : 'Playback failed for an unknown reason.'
+    // HLS errors are reported through hls.js; the element's own error only
+    // matters for direct playback (and native HLS).
+    if (hlsRef.current) return
     setMediaError(msg)
-    setIsMediaReady(true)
     setIsPlaying(false)
     stopLoop()
-    console.error('[MediaPlayer]', msg, 'src:', streamUrl)
-  }, [streamUrl, stopLoop])
+    console.error('[MediaPlayer]', msg, 'src:', source.url)
+    if (source.kind === 'direct' && !playbackStartedRef.current) {
+      onDirectFailedRef.current()
+    }
+  }, [source.kind, source.url, stopLoop])
 
   // ── Seek from WaveformBar ─────────────────────────────────────
   const handleSeek = useCallback((time: number) => {
     const el = mediaRef.current
     if (!el) return
     el.currentTime = time
-    if (audioRef.current) audioRef.current.currentTime = time
     setCurrentTime(time)
   }, [])
 
@@ -544,62 +525,23 @@ export default function MediaPlayer({
             The video hangs 3px below this clipping wrapper to hide it. */}
         <div className="relative overflow-hidden rounded-xl">
           <video
-            ref={mediaRef as React.RefObject<HTMLVideoElement>}
-            src={isTranscodeRunning && streamNeedsTranscode ? undefined : streamUrl}
+            ref={mediaRef}
+            src={source.kind === 'direct' ? source.url : undefined}
             className="-mb-[3px] w-full cursor-pointer rounded-xl bg-black"
             style={{ aspectRatio: videoAspectRatio }}
-            onClick={isTranscoding ? undefined : togglePlay}
+            onClick={togglePlay}
             onPause={handlePause}
             onTimeUpdate={handleTimeUpdate}
             onEnded={handleEnded}
             onLoadedMetadata={handleLoadedMetadata}
             onError={handleMediaError}
-            onCanPlay={() => {
-              setMediaError('')
-              setIsMediaReady(true)
+            onPlaying={() => {
+              playbackStartedRef.current = true
             }}
+            onCanPlay={() => setMediaError('')}
             preload="none"
             playsInline
           />
-          {isDualMode && (
-            <audio
-              ref={audioRef}
-              src={isTranscodeRunning ? undefined : audioUrl}
-              preload="none"
-              style={{ position: 'absolute', opacity: 0, pointerEvents: 'none' }}
-            />
-          )}
-          {isTranscoding && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-xl bg-black/70">
-              <span className="spinner-md" />
-              <div className="w-[min(84%,22rem)] rounded-xl border border-white/15 bg-black/45 px-3.5 py-3 backdrop-blur-sm">
-                <p className="text-center text-[0.78rem] font-medium uppercase tracking-[0.12em] text-white/55">
-                  {transcodingTitle}
-                </p>
-                <div className="mt-2 flex items-center justify-center gap-2 text-sm">
-                  {!isPreparingPostTranscode && (
-                    <span className="rounded-md border border-emerald-300/25 bg-emerald-300/10 px-2 py-1 font-mono font-semibold text-emerald-200">
-                      {transcodingPercentLabel}
-                    </span>
-                  )}
-                  {!isPreparingPostTranscode && transcodingEtaLabel && (
-                    <span className="rounded-md border border-white/20 bg-white/8 px-2 py-1 font-mono text-white/80">
-                      ETA {transcodingEtaLabel}
-                    </span>
-                  )}
-                </div>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/15">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-emerald-300 via-teal-300 to-emerald-400 transition-[width] duration-300 ease-out"
-                    style={{ width: `${transcodingProgress}%` }}
-                  />
-                </div>
-                <p className="mt-2 text-center text-[0.7rem] text-white/65">
-                  {transcodingDetailMessage}
-                </p>
-              </div>
-            </div>
-          )}
         </div>
         {mediaError && (
           <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs whitespace-pre-line text-red-300">
@@ -638,51 +580,21 @@ export default function MediaPlayer({
   // ── Audio mode ────────────────────────────────────────────────
   return (
     <div className="flex flex-col gap-2">
-      <audio
-        ref={mediaRef as React.RefObject<HTMLAudioElement>}
-        src={isTranscodeRunning ? undefined : streamUrl}
+      <video
+        ref={mediaRef}
+        src={source.kind === 'direct' ? source.url : undefined}
         preload="none"
+        playsInline
         onPause={handlePause}
         onTimeUpdate={handleTimeUpdate}
         onEnded={handleEnded}
         onError={handleMediaError}
-        onCanPlay={() => {
-          setMediaError('')
-          setIsMediaReady(true)
+        onPlaying={() => {
+          playbackStartedRef.current = true
         }}
-        style={{ position: 'absolute', opacity: 0, pointerEvents: 'none' }}
+        onCanPlay={() => setMediaError('')}
+        style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: 0, height: 0 }}
       />
-      {isTranscoding && (
-        <div className="flex items-center justify-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-input)] px-4 py-7">
-          <span className="spinner-md" />
-          <div className="w-full max-w-xs rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2.5">
-            <p className="text-[0.73rem] font-medium uppercase tracking-[0.11em] text-[var(--text-secondary)]">
-              {transcodingTitle}
-            </p>
-            <div className="mt-2 flex items-center gap-2 text-xs">
-              {!isPreparingPostTranscode && (
-                <span className="rounded-md border border-emerald-300/25 bg-emerald-300/10 px-2 py-1 font-mono font-semibold text-emerald-200">
-                  {transcodingPercentLabel}
-                </span>
-              )}
-              {!isPreparingPostTranscode && transcodingEtaLabel && (
-                <span className="rounded-md border border-white/15 bg-white/5 px-2 py-1 font-mono text-white/75">
-                  ETA {transcodingEtaLabel}
-                </span>
-              )}
-            </div>
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/12">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-emerald-300 via-teal-300 to-cyan-300 transition-[width] duration-300 ease-out"
-                style={{ width: `${transcodingProgress}%` }}
-              />
-            </div>
-            <p className="mt-2 text-[0.68rem] text-[var(--text-tertiary)]">
-              {transcodingDetailMessage}
-            </p>
-          </div>
-        </div>
-      )}
       {mediaError && (
         <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs whitespace-pre-line text-red-300">
           {mediaError}

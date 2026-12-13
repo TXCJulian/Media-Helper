@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import PanelLayout from '@/components/PanelLayout'
 import LogPanel from '@/components/LogPanel'
-import MediaPlayer from '@/components/cutter/MediaPlayer'
+import MediaPlayer, { type PlayerSource } from '@/components/cutter/MediaPlayer'
 import TrimControls from '@/components/cutter/TrimControls'
 import OutputSettings from '@/components/cutter/OutputSettings'
 import AudioTrackSelect from '@/components/cutter/AudioTrackSelect'
@@ -17,9 +17,7 @@ import {
   fetchWaveform,
   fetchCutterFiles,
   getStreamUrl,
-  getAudioStreamUrl,
-  getAudioOnlyTranscodeUrl,
-  fetchPreviewStatus,
+  getHlsMasterUrl,
   getThumbnailUrl,
   getDownloadUrl,
   createJob,
@@ -27,10 +25,6 @@ import {
   saveToSource,
   fetchCutterStatus,
 } from '@/lib/api'
-import {
-  getBrowserCompatibilityMessage,
-  getBrowserCompatibilityReport,
-} from '@/lib/mediaCompatibility'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useDirectoryAutoRefresh } from '@/hooks/useDirectoryAutoRefresh'
 import type {
@@ -39,7 +33,6 @@ import type {
   CutterJob,
   CutterPersistedState,
   CutterSourceState,
-  CutterPreviewStatus,
   CutterStatus,
   DirectoriesResponse,
   AudioTrackConfig,
@@ -152,8 +145,9 @@ export default function CutterPanel({
   const [isCutting, setIsCutting] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(-1)
   const [isDragOver, setIsDragOver] = useState(false)
-  const [previewStatus, setPreviewStatus] = useState<CutterPreviewStatus | null>(null)
-  const [transcodeMode, setTranscodeMode] = useState<'off' | 'audio_only' | 'full'>('off')
+  // Files whose direct playback failed in the browser; they use HLS instead.
+  // Frontend state only: cleared whenever another file is opened.
+  const [directFailed, setDirectFailed] = useState<Record<string, boolean>>({})
   const [previewAudioStreamIndex, setPreviewAudioStreamIndex] = useState<number | null>(null)
   const [status, setStatus] = useState<CutterStatus | null>(null)
   // The ffmpeg build is fixed for the server's lifetime, so this is fetched
@@ -324,15 +318,13 @@ export default function CutterPanel({
         setPersisted((prev) => ({
           form: { ...prev.form, ...probePatch },
         }))
-        setPreviewStatus(null)
-        setTranscodeMode('off')
+        setDirectFailed({})
         setPreviewAudioStreamIndex(null)
         return probeData
       } catch (err) {
         onError(`Error loading file: ${err instanceof Error ? err.message : String(err)}`)
         setSource({ isLoadingFile: false })
-        setPreviewStatus(null)
-        setTranscodeMode('off')
+        setDirectFailed({})
         setPreviewAudioStreamIndex(null)
         return null
       }
@@ -376,8 +368,7 @@ export default function CutterPanel({
       jobId: '',
       outputFiles: [],
     })
-    setPreviewStatus(null)
-    setTranscodeMode('off')
+    setDirectFailed({})
     setPreviewAudioStreamIndex(null)
     // Reset prevDir so the files effect fires
     prevDir.current = ''
@@ -386,17 +377,6 @@ export default function CutterPanel({
   // ── Reopen job from job manager ───────────────────────────────
   const handleOpenJob = useCallback(
     async (job: CutterJob) => {
-      const hasFullTranscodedPreview = !!job.preview_transcoded
-      const hasAudioOnlyTranscode = !!job.audio_transcoded_tracks?.length
-      const reopenTranscodeMode: 'off' | 'audio_only' | 'full' = hasFullTranscodedPreview
-        ? 'full'
-        : hasAudioOnlyTranscode
-          ? 'audio_only'
-          : 'off'
-      const reopenAudioStreamIndex = hasAudioOnlyTranscode
-        ? (job.audio_transcoded_tracks?.[0] ?? null)
-        : null
-
       const source: CutterForm['source'] = job.source
       const jobBase = source === 'server' ? (job.base ?? '') : ''
       const filePath = source === 'server' ? job.original_path : job.original_name
@@ -441,15 +421,10 @@ export default function CutterPanel({
         uploadState:
           source === 'upload' ? { ...prev.uploadState, ...sourceStatePatch } : prev.uploadState,
       }))
-      setPreviewStatus(null)
-      setTranscodeMode('off')
+      setDirectFailed({})
       setPreviewAudioStreamIndex(null)
       const probeResult = await loadFileData(filePath, source, job.job_id, jobBase)
       if (!probeResult) return
-      if (reopenTranscodeMode === 'audio_only') {
-        setPreviewAudioStreamIndex(reopenAudioStreamIndex)
-      }
-      setTranscodeMode(reopenTranscodeMode)
       // Restore saved in/out points - loadFileData resets them to 0/duration
       if (settings) {
         setPersisted((prev) => ({
@@ -521,8 +496,7 @@ export default function CutterPanel({
             ...buildProbeSelectionPatch(result.filename, probeData.duration, probeData),
           },
         }))
-        setPreviewStatus(null)
-        setTranscodeMode('off')
+        setDirectFailed({})
         setPreviewAudioStreamIndex(null)
 
         // Generate waveform lazily after UI is ready so uploads feel instant.
@@ -659,91 +633,23 @@ export default function CutterPanel({
     }
     return defaultAudioStreamIndex
   })()
-  const streamAudioIndex = (() => {
-    if (selectedPreviewAudioStreamIndex == null) return null
-    if (transcodeMode === 'off' && selectedPreviewAudioStreamIndex === defaultAudioStreamIndex) {
-      return null
-    }
-    return selectedPreviewAudioStreamIndex
+  const useHls = !!probe?.needs_hls || !!directFailed[fileId]
+  // hls.js lists the audio renditions in probe.audio_streams order.
+  const hlsAudioPosition = (() => {
+    if (!useHls || selectedPreviewAudioStreamIndex == null) return null
+    const pos = probe?.audio_streams?.findIndex((s) => s.index === selectedPreviewAudioStreamIndex)
+    return pos != null && pos >= 0 ? pos : null
   })()
-
-  const compatibilityReport = hasFile ? getBrowserCompatibilityReport(filePath, probe) : null
-  const showAudioOnlyButton = isVideo && compatibilityReport && !compatibilityReport.videoIssue
-  const compatibilityMessage = (() => {
-    if (!hasFile || !probe) return null
-
-    if (compatibilityReport?.hasIssues) {
-      return getBrowserCompatibilityMessage(compatibilityReport)
-    }
-
-    // Backend compatibility rules are authoritative for whether original
-    // playback may fail. Show a clear warning even if frontend heuristics
-    // did not classify this file as problematic.
-    if (probe.needs_transcoding && transcodeMode === 'off') {
-      return 'This file is likely not browser-compatible in original playback mode. Use "Transcode Audio Only" or "Full Transcode" for reliable playback.'
-    }
-
-    return null
-  })()
-
-  useEffect(() => {
-    if (!hasFile || !probe?.needs_transcoding || !fileId || transcodeMode === 'off') {
-      setPreviewStatus(null)
-      return
-    }
-
-    let cancelled = false
-    let timeoutId: ReturnType<typeof setTimeout> | null = null
-    let lastState: CutterPreviewStatus['state'] = 'running'
-
-    const poll = async () => {
-      try {
-        const status = await fetchPreviewStatus(
-          fileId,
-          transcodeMode === 'audio_only' && selectedPreviewAudioStreamIndex != null
-            ? { audioTranscodeStream: selectedPreviewAudioStreamIndex }
-            : undefined,
-        )
-        if (cancelled) return
-        setPreviewStatus(status)
-        lastState = status.state
-        if (status.state === 'error' && status.message) {
-          onError(status.message)
-        }
-      } catch (err) {
-        if (cancelled) return
-        setPreviewStatus(
-          (prev) =>
-            prev ?? {
-              state: 'error',
-              ready: false,
-              percent: 0,
-              eta_seconds: null,
-              elapsed_seconds: 0,
-              message: err instanceof Error ? err.message : String(err),
-            },
-        )
-      } finally {
-        if (!cancelled && lastState !== 'done' && lastState !== 'error') {
-          timeoutId = setTimeout(poll, 1200)
-        }
-      }
-    }
-
-    void poll()
-
-    return () => {
-      cancelled = true
-      if (timeoutId) clearTimeout(timeoutId)
-    }
-  }, [
-    hasFile,
-    probe?.needs_transcoding,
-    fileId,
-    transcodeMode,
-    selectedPreviewAudioStreamIndex,
-    onError,
-  ])
+  const directAudioIndex =
+    selectedPreviewAudioStreamIndex === defaultAudioStreamIndex
+      ? null
+      : selectedPreviewAudioStreamIndex
+  const playerSource: PlayerSource = useHls
+    ? { kind: 'hls', url: getHlsMasterUrl(fileId) }
+    : { kind: 'direct', url: getStreamUrl(fileId, directAudioIndex) }
+  const handleDirectPlaybackFailed = useCallback(() => {
+    setDirectFailed((prev) => (prev[fileId] ? prev : { ...prev, [fileId]: true }))
+  }, [fileId])
 
   return (
     <PanelLayout title="Media Cutter" onBack={onBack} maxWidth="1100px">
@@ -901,65 +807,21 @@ export default function CutterPanel({
         {/* ── Player section (shown after file is loaded) ─── */}
         {hasFile && (
           <>
-            {compatibilityMessage && (
+            {useHls && (
               <div className="mb-3 rounded-xl border border-amber-400/30 bg-amber-400/8 px-4 py-3 text-[0.78rem] text-amber-200">
-                <p>{compatibilityMessage}</p>
-                {probe?.needs_transcoding && (
-                  <div className="mt-2 flex items-center gap-2">
-                    {transcodeMode === 'off' ? (
-                      <>
-                        {showAudioOnlyButton && (
-                          <button
-                            type="button"
-                            onClick={() => setTranscodeMode('audio_only')}
-                            className="rounded-md border border-amber-300/40 bg-amber-300/12 px-2.5 py-1 text-[0.72rem] font-semibold text-amber-100 transition hover:bg-amber-300/18"
-                          >
-                            Transcode Audio Only
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setTranscodeMode('full')}
-                          className="rounded-md border border-amber-300/40 bg-amber-300/12 px-2.5 py-1 text-[0.72rem] font-semibold text-amber-100 transition hover:bg-amber-300/18"
-                        >
-                          Full Transcode
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setTranscodeMode('off')}
-                        className="rounded-md border border-white/20 bg-white/8 px-2.5 py-1 text-[0.72rem] font-semibold text-white/80 transition hover:bg-white/12"
-                      >
-                        Use Original Playback
-                      </button>
-                    )}
-                  </div>
-                )}
+                <p>
+                  Preview is converted on the fly because this file cannot be played directly in the
+                  browser. Playback may take a few seconds to start, and again after seeking. The
+                  cut itself uses the original file.
+                </p>
               </div>
             )}
 
             <FormSection label="Preview">
               <MediaPlayer
-                streamUrl={
-                  transcodeMode === 'full' && isVideo
-                    ? getStreamUrl(fileId, null, true)
-                    : getStreamUrl(
-                        fileId,
-                        transcodeMode === 'off' ? streamAudioIndex : null,
-                        transcodeMode === 'full',
-                      )
-                }
-                audioUrl={
-                  transcodeMode === 'audio_only' && selectedPreviewAudioStreamIndex != null
-                    ? getAudioOnlyTranscodeUrl(fileId, selectedPreviewAudioStreamIndex)
-                    : isVideo &&
-                        transcodeMode === 'full' &&
-                        selectedPreviewAudioStreamIndex != null &&
-                        selectedPreviewAudioStreamIndex !== defaultAudioStreamIndex
-                      ? getAudioStreamUrl(fileId, selectedPreviewAudioStreamIndex, true)
-                      : undefined
-                }
+                source={playerSource}
+                hlsAudioStreamIndex={hlsAudioPosition}
+                onDirectPlaybackFailed={handleDirectPlaybackFailed}
                 isVideo={isVideo}
                 peaks={peaks}
                 duration={probe.duration}
@@ -971,11 +833,6 @@ export default function CutterPanel({
                 onInPointChange={(t) => update('inPoint', t)}
                 onOutPointChange={(t) => update('outPoint', t)}
                 thumbnailUrl={thumbnailUrl || undefined}
-                needsTranscoding={probe.needs_transcoding && transcodeMode !== 'off'}
-                transcodePercent={previewStatus?.percent}
-                transcodeEtaSeconds={previewStatus?.eta_seconds ?? null}
-                transcodeState={previewStatus?.state}
-                transcodeMessage={previewStatus?.message}
               />
             </FormSection>
 

@@ -137,22 +137,6 @@ export default function JobManager({
                           browser ready
                         </StatusPill>
                       )}
-                      {job.status === 'ready' && !job.browser_ready && job.preview_transcoded && (
-                        <StatusPill
-                          className="bg-sky-400/15 text-sky-300"
-                          title="Transcoded preview exists on disk; player may still be preparing the stream"
-                        >
-                          preview cached
-                        </StatusPill>
-                      )}
-                      {job.audio_transcoded_tracks && job.audio_transcoded_tracks.length > 0 && (
-                        <StatusPill
-                          className="bg-violet-400/15 text-violet-300"
-                          title={`Audio tracks transcoded: ${job.audio_transcoded_tracks.join(', ')}`}
-                        >
-                          audio cached
-                        </StatusPill>
-                      )}
                       {job.transcode_error && (
                         <StatusPill
                           className="cursor-help bg-red-400/15 text-red-300"

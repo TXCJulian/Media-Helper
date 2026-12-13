@@ -1,12 +1,58 @@
-import { describe, it, expect } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 
 import MediaPlayer from '@/components/cutter/MediaPlayer'
 
+const hlsMock = vi.hoisted(() => {
+  type Handler = (event: string, data: unknown) => void
+  class FakeHls {
+    static supported = true
+    static instances: FakeHls[] = []
+    static isSupported() {
+      return FakeHls.supported
+    }
+    static Events = {
+      ERROR: 'hlsError',
+      MANIFEST_PARSED: 'hlsManifestParsed',
+      AUDIO_TRACKS_UPDATED: 'hlsAudioTracksUpdated',
+    }
+    static ErrorTypes = {
+      MEDIA_ERROR: 'mediaError',
+      NETWORK_ERROR: 'networkError',
+      OTHER_ERROR: 'otherError',
+    }
+    config: unknown
+    handlers: Record<string, Handler[]> = {}
+    loadSource = vi.fn()
+    attachMedia = vi.fn()
+    destroy = vi.fn()
+    recoverMediaError = vi.fn()
+    audioTracks = [{ name: 'a' }, { name: 'b' }, { name: 'c' }]
+    audioTrack = 0
+    constructor(config?: unknown) {
+      this.config = config
+      FakeHls.instances.push(this)
+    }
+    on(event: string, handler: Handler) {
+      ;(this.handlers[event] ??= []).push(handler)
+    }
+    off() {}
+    emit(event: string, data: unknown) {
+      for (const h of this.handlers[event] ?? []) h(event, data)
+    }
+  }
+  return { FakeHls }
+})
+
+vi.mock('hls.js', () => ({ default: hlsMock.FakeHls }))
+const FakeHls = hlsMock.FakeHls
+
 function baseProps(overrides: Partial<ComponentProps<typeof MediaPlayer>> = {}) {
   return {
-    streamUrl: '/cutter/stream/demo',
+    source: { kind: 'direct' as const, url: '/cutter/stream/demo' },
+    hlsAudioStreamIndex: null,
+    onDirectPlaybackFailed: () => undefined,
     isVideo: true,
     peaks: [0.1, 0.2, 0.3],
     duration: 120,
@@ -15,7 +61,6 @@ function baseProps(overrides: Partial<ComponentProps<typeof MediaPlayer>> = {}) 
     onInPointChange: () => undefined,
     onOutPointChange: () => undefined,
     thumbnailUrl: '/thumb.jpg',
-    needsTranscoding: true,
     ...overrides,
   }
 }
@@ -52,53 +97,33 @@ Object.defineProperty(HTMLMediaElement.prototype, 'load', {
   value: () => undefined,
 })
 
+beforeEach(() => {
+  FakeHls.instances.length = 0
+  FakeHls.supported = true
+})
+
+const HLS_URL = '/cutter/hls/demo/master.m3u8'
+const hlsSource = { kind: 'hls' as const, url: HLS_URL }
+
 describe('MediaPlayer', () => {
-  it('exits transcoding state when media load fails', () => {
-    const { container } = render(<MediaPlayer {...baseProps({ transcodeState: 'done' })} />)
-
-    expect(screen.getByText(/Preparing stream/)).toBeTruthy()
-
-    const video = container.querySelector('video')
-    expect(video).toBeTruthy()
-    fireEvent.error(video as HTMLVideoElement)
-
-    expect(screen.queryByText(/Preparing stream/)).toBeNull()
-    expect(screen.getByText(/Playback failed/)).toBeTruthy()
+  it('shows the error UI when media load fails', () => {
+    const { container } = render(<MediaPlayer {...baseProps()} />)
+    fireEvent.error(container.querySelector('video') as HTMLVideoElement)
+    expect(screen.getByText(/Playback failed|not supported|could not/i)).toBeTruthy()
   })
 
-  it('resets error on source change and marks ready on canPlay', () => {
+  it('resets error on source change', () => {
     const { container, rerender } = render(<MediaPlayer {...baseProps()} />)
 
-    const firstVideo = container.querySelector('video')
-    fireEvent.error(firstVideo as HTMLVideoElement)
-    expect(screen.getByText(/Playback failed/)).toBeTruthy()
+    fireEvent.error(container.querySelector('video') as HTMLVideoElement)
+    expect(container.textContent).toMatch(/Playback failed/)
 
     rerender(
       <MediaPlayer
-        {...baseProps({ streamUrl: '/cutter/stream/demo?audio_stream=2', transcodeState: 'done' })}
+        {...baseProps({ source: { kind: 'direct', url: '/cutter/stream/demo?audio_stream=2' } })}
       />,
     )
-    expect(screen.queryByText('Unknown media error')).toBeNull()
-    expect(screen.getByText(/Preparing stream/)).toBeTruthy()
-
-    const secondVideo = container.querySelector('video')
-    fireEvent.canPlay(secondVideo as HTMLVideoElement)
-    expect(screen.queryByText(/Preparing stream/)).toBeNull()
-  })
-
-  it('shows percent and eta when provided', () => {
-    render(
-      <MediaPlayer
-        {...baseProps({
-          transcodePercent: 42.3,
-          transcodeEtaSeconds: 17,
-        })}
-      />,
-    )
-
-    expect(screen.getByText('Transcoding preview')).toBeTruthy()
-    expect(screen.getByText('42.3%')).toBeTruthy()
-    expect(screen.getByText('ETA 17s')).toBeTruthy()
+    expect(container.textContent).not.toMatch(/Playback failed/)
   })
 
   it('uses source video aspect ratio when dimensions are available', () => {
@@ -158,7 +183,7 @@ describe('MediaPlayer', () => {
     // along the bottom edge. Hanging the video 3px below an overflow-hidden
     // wrapper keeps that line out of view; the wrapper carries the rounding
     // so the bottom corners stay rounded.
-    const { container } = render(<MediaPlayer {...baseProps({ needsTranscoding: false })} />)
+    const { container } = render(<MediaPlayer {...baseProps()} />)
 
     const video = container.querySelector('video')
     const wrapper = video?.parentElement
@@ -214,5 +239,123 @@ describe('trim bounds with an unset out point', () => {
     fireEvent.timeUpdate(video)
 
     expect(written).toContain(2)
+  })
+})
+
+describe('HLS source', () => {
+  it('attaches hls.js to the video element', () => {
+    const { container } = render(<MediaPlayer {...baseProps({ source: hlsSource })} />)
+    const hls = FakeHls.instances[0]!
+    expect(hls.loadSource).toHaveBeenCalledWith(HLS_URL)
+    expect(hls.attachMedia).toHaveBeenCalledWith(container.querySelector('video'))
+  })
+
+  it('does not use hls.js for a direct source', () => {
+    render(<MediaPlayer {...baseProps()} />)
+    expect(FakeHls.instances).toHaveLength(0)
+  })
+
+  it('sets hls.audioTrack to the selected track position', () => {
+    const { rerender } = render(
+      <MediaPlayer {...baseProps({ source: hlsSource, hlsAudioStreamIndex: 0 })} />,
+    )
+    const hls = FakeHls.instances[0]!
+    expect(hls.audioTrack).toBe(0)
+    rerender(<MediaPlayer {...baseProps({ source: hlsSource, hlsAudioStreamIndex: 2 })} />)
+    expect(hls.audioTrack).toBe(2)
+    expect(FakeHls.instances).toHaveLength(1)
+  })
+
+  it('renders no audio element in either mode', () => {
+    for (const source of [baseProps().source, hlsSource]) {
+      for (const isVideo of [true, false]) {
+        const { container, unmount } = render(<MediaPlayer {...baseProps({ source, isVideo })} />)
+        expect(container.querySelector('audio')).toBeNull()
+        expect(container.querySelector('video')).toBeTruthy()
+        unmount()
+      }
+    }
+  })
+
+  it('destroys hls on unmount and on source change', () => {
+    const { rerender, unmount } = render(<MediaPlayer {...baseProps({ source: hlsSource })} />)
+    const first = FakeHls.instances[0]!
+    rerender(
+      <MediaPlayer
+        {...baseProps({ source: { kind: 'hls', url: '/cutter/hls/other/master.m3u8' } })}
+      />,
+    )
+    expect(first.destroy).toHaveBeenCalledTimes(1)
+    const second = FakeHls.instances[1]!
+    expect(second.loadSource).toHaveBeenCalledWith('/cutter/hls/other/master.m3u8')
+    unmount()
+    expect(second.destroy).toHaveBeenCalledTimes(1)
+  })
+
+  it('recovers from a fatal media error once, then shows the error UI', () => {
+    const { container } = render(<MediaPlayer {...baseProps({ source: hlsSource })} />)
+    const hls = FakeHls.instances[0]!
+    const fatal = { fatal: true, type: 'mediaError', details: 'bufferStalled' }
+
+    act(() => hls.emit('hlsError', fatal))
+    expect(hls.recoverMediaError).toHaveBeenCalledTimes(1)
+    expect(container.textContent).not.toMatch(/Playback failed/)
+
+    act(() => hls.emit('hlsError', fatal))
+    expect(hls.recoverMediaError).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toMatch(/Playback failed|preview/i)
+  })
+
+  it('shows the error UI for a fatal network error without recovering', () => {
+    const { container } = render(<MediaPlayer {...baseProps({ source: hlsSource })} />)
+    const hls = FakeHls.instances[0]!
+    act(() => hls.emit('hlsError', { fatal: true, type: 'networkError', details: 'fragLoadError' }))
+    expect(hls.recoverMediaError).not.toHaveBeenCalled()
+    expect(container.textContent).toMatch(/network/i)
+  })
+
+  it('ignores non-fatal hls errors', () => {
+    const { container } = render(<MediaPlayer {...baseProps({ source: hlsSource })} />)
+    const hls = FakeHls.instances[0]!
+    act(() => hls.emit('hlsError', { fatal: false, type: 'networkError', details: 'x' }))
+    expect(container.textContent).not.toMatch(/network/i)
+  })
+
+  it('retries fragment loads long enough to ride out encoder catch-up', () => {
+    render(<MediaPlayer {...baseProps({ source: hlsSource })} />)
+    const config = FakeHls.instances[0]!.config as {
+      fragLoadPolicy: {
+        default: { maxTimeToFirstByteMs: number; errorRetry: { maxNumRetry: number } }
+      }
+    }
+    expect(config.fragLoadPolicy.default.maxTimeToFirstByteMs).toBeGreaterThanOrEqual(60000)
+    expect(config.fragLoadPolicy.default.errorRetry.maxNumRetry).toBeGreaterThanOrEqual(8)
+  })
+})
+
+describe('direct playback fallback', () => {
+  it('calls onDirectPlaybackFailed when the error comes before playback started', () => {
+    const onFail = vi.fn()
+    const { container } = render(<MediaPlayer {...baseProps({ onDirectPlaybackFailed: onFail })} />)
+    fireEvent.error(container.querySelector('video') as HTMLVideoElement)
+    expect(onFail).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not call it once playback has started', () => {
+    const onFail = vi.fn()
+    const { container } = render(<MediaPlayer {...baseProps({ onDirectPlaybackFailed: onFail })} />)
+    const video = container.querySelector('video') as HTMLVideoElement
+    fireEvent.playing(video)
+    fireEvent.error(video)
+    expect(onFail).not.toHaveBeenCalled()
+  })
+
+  it('does not call it for an hls source', () => {
+    const onFail = vi.fn()
+    const { container } = render(
+      <MediaPlayer {...baseProps({ source: hlsSource, onDirectPlaybackFailed: onFail })} />,
+    )
+    fireEvent.error(container.querySelector('video') as HTMLVideoElement)
+    expect(onFail).not.toHaveBeenCalled()
   })
 })

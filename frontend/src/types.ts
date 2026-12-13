@@ -122,15 +122,6 @@ export interface ProbeResult {
   audio_streams: AudioStreamInfo[]
 }
 
-export interface CutterPreviewStatus {
-  state: 'idle' | 'running' | 'done' | 'error'
-  ready: boolean
-  percent: number
-  eta_seconds: number | null
-  elapsed_seconds: number
-  message: string
-}
-
 export interface CutterFileInfo {
   name: string
   size: number
@@ -178,8 +169,6 @@ export interface CutterJob {
     | 'error'
   output_files: string[]
   cut_settings?: CutJobSettings | null
-  preview_transcoded?: boolean
-  audio_transcoded_tracks?: number[]
   browser_ready?: boolean
   transcode_error?: string | null
   base?: string
