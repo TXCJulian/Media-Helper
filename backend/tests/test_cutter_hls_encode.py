@@ -574,3 +574,16 @@ def test_hw_decode_probe_does_not_block_other_kinds(monkeypatch, _decode_cache):
     finally:
         release.set()
         slow.join(2)
+
+
+def test_vaapi_hw_decode_probe_keeps_frames_on_the_gpu(monkeypatch, _decode_cache):
+    monkeypatch.setattr(hwaccel, "_backend", "vaapi")
+    calls = []
+    monkeypatch.setattr(hwaccel.subprocess, "run", _decode_run(0, calls))
+    hwaccel.hw_decode_works("/m/a.mkv", "hevc", "yuv422p10le")
+    cmd = calls[0]
+    assert cmd[cmd.index("-hwaccel") + 1] == "vaapi"
+    assert "-vaapi_device" in cmd
+    assert cmd[cmd.index("-hwaccel_output_format") + 1] == "vaapi"
+    assert cmd.index("-hwaccel_output_format") < cmd.index("-i")
+    assert "scale_vaapi" in cmd[cmd.index("-vf") + 1]

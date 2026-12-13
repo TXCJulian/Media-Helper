@@ -307,10 +307,14 @@ def get_session(job_id: str, filepath: str, info: dict) -> HlsSession:
         out_dir = os.path.join(job_dir, "hls", key[1])
         # Under the registry lock: a delete marks the job before it closes
         # the sessions, so a session is either closed by it or never created
-        # (and never recreates the job folder it is removing).
+        # (and never recreates the job folder it is removing).  A delete that
+        # finished while content_duration ran has cleared its flag, but the
+        # folder is gone by then.
         with _registry_lock:
             if _job_is_deleting(job_id):
                 raise ValueError(f"Job is being deleted: {job_id}")
+            if not os.path.isdir(job_dir):
+                raise ValueError(f"Job not found: {job_id}")
             _prepare_session_dir(out_dir, renditions)
             session = HlsSession(job_id, filepath, info, out_dir, renditions, content)
             _sessions[key] = session

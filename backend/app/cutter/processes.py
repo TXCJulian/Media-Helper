@@ -125,6 +125,17 @@ def _job_is_deleting(job_id: str) -> bool:
         return state.deleting
 
 
+def _abort_job_delete(job_id: str) -> None:
+    """Clear the "being deleted" mark after a delete that failed."""
+    state = _get_job_activity_state(job_id)
+    if state is None:
+        return
+    with state.condition:
+        state.deleting = False
+        state.condition.notify_all()
+    _prune_job_activity_state(job_id, state)
+
+
 def _begin_job_operation(
     job_id: str, cancel_event: threading.Event | None = None
 ) -> None:

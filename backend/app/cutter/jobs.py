@@ -17,6 +17,7 @@ from app.cutter.processes import (
     _cancel_job_operations,
     _job_activity,
     _job_activity_guard,
+    _abort_job_delete,
     _job_has_active_operations,
     _preview_build_lock_guard,
     _preview_build_locks,
@@ -290,6 +291,10 @@ def delete_job(job_id: str) -> None:
 
         stop_job_sessions(job_id)
         _remove_tree_with_retries(job_dir)
+    except BaseException:
+        # The job still exists: let its previews and cuts run again.
+        _abort_job_delete(job_id)
+        raise
     finally:
         # Deferred import: app.cutter.hls imports this module.
         from app.cutter.hls import stop_job_sessions

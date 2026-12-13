@@ -124,9 +124,18 @@ _HWACCEL_INPUT_ARGS: dict[str, list[str]] = {
 # cannot handle fails instead of silently decoding in software.
 _HW_DECODE_PROBE_ARGS: dict[str, list[str]] = {
     "nvidia": ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"],
+    "vaapi": [
+        "-hwaccel",
+        "vaapi",
+        "-vaapi_device",
+        config.VAAPI_DEVICE,
+        "-hwaccel_output_format",
+        "vaapi",
+    ],
 }
 _HW_DECODE_PROBE_FILTER: dict[str, list[str]] = {
     "nvidia": ["-vf", "scale_cuda=format=nv12"],
+    "vaapi": ["-vf", "scale_vaapi=format=nv12"],
 }
 
 

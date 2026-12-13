@@ -617,3 +617,38 @@ def test_find_session_returns_existing_session(env):
     with open(other, "wb") as f:
         f.write(b"other")
     assert hls.find_session(session.job_id, other) is None
+
+
+def test_delete_finishing_during_session_creation_creates_nothing(env, monkeypatch):
+    # content_duration can be slow; a delete that completes meanwhile has
+    # already cleared its "being deleted" flag.
+    job_id = create_job("local", env.src, "movie.mkv")
+    job_dir = os.path.join(config.CUTTER_JOBS_DIR, job_id)
+
+    def slow_content_duration(filepath, info):
+        delete_job(job_id)
+        return float(info["duration"])
+
+    monkeypatch.setattr(hls, "content_duration", slow_content_duration)
+    with pytest.raises(ValueError):
+        get_session(job_id, env.src, INFO)
+    assert not os.path.exists(job_dir)
+    assert not any(k[0] == job_id for k in hls._sessions)
+
+
+def test_failed_delete_leaves_job_usable(env, monkeypatch):
+    from app.cutter import jobs as jobs_module
+    from app.cutter.processes import _begin_job_operation, _end_job_operation, _job_is_deleting
+
+    job_id = create_job("local", env.src, "movie.mkv")
+
+    def locked(_path):
+        raise OSError("file is locked")
+
+    monkeypatch.setattr(jobs_module, "_remove_tree_with_retries", locked)
+    with pytest.raises(OSError):
+        delete_job(job_id)
+    assert not _job_is_deleting(job_id)
+    _begin_job_operation(job_id)  # not refused
+    _end_job_operation(job_id)
+    get_session(job_id, env.src, INFO)
