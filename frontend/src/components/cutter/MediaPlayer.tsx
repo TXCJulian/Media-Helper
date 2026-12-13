@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, useCallback, useId } from 'react'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import Hls from 'hls.js'
 import WaveformBar from '@/components/cutter/WaveformBar'
 import ThumbnailStrip from '@/components/cutter/ThumbnailStrip'
@@ -55,6 +55,12 @@ const HLS_CONFIG = {
       errorRetry: { maxNumRetry: 12, retryDelayMs: 1000, maxRetryDelayMs: 4000 },
     },
   },
+}
+
+/** "1920 / 800" → 2.4; falls back to 16:9 for anything unparsable. */
+function aspectNumber(ratio: string): number {
+  const [w, h] = ratio.split('/').map((part) => parseFloat(part))
+  return w && h && w > 0 && h > 0 ? w / h : 16 / 9
 }
 
 function formatTime(seconds: number): string {
@@ -620,34 +626,44 @@ export default function MediaPlayer({
   if (isVideo) {
     return (
       <div className={rootClass}>
-        {/* Hardware-decoded frames are padded to 16-row blocks; at fractional
-            heights Chrome can blend those garbage rows into the bottom line.
-            The video hangs 3px below this clipping wrapper to hide it. */}
+        {/* Wide: the stage takes the free height; the box inside is as large as fits
+            while keeping the video's own ratio, so the picture gets no black bars. */}
         <div
-          className={`relative flex justify-center overflow-hidden rounded-xl bg-black ${
-            wide ? 'min-h-[160px] flex-1' : ''
-          }`}
+          className={
+            wide
+              ? 'flex min-h-[160px] flex-1 items-center justify-center [container-type:size]'
+              : 'contents'
+          }
         >
-          {badge}
-          <video
-            ref={mediaRef}
-            src={source.kind === 'direct' ? source.url : undefined}
-            className={`-mb-[3px] w-full cursor-pointer rounded-xl bg-black ${wide ? 'h-full' : ''}`}
-            // Wide: the box takes the free height; object-fit keeps the picture's ratio, centred.
-            style={wide ? { objectFit: 'contain' } : { aspectRatio: videoAspectRatio }}
-            onClick={togglePlay}
-            onPause={handlePause}
-            onTimeUpdate={handleTimeUpdate}
-            onEnded={handleEnded}
-            onLoadedMetadata={handleLoadedMetadata}
-            onError={handleMediaError}
-            onPlaying={() => {
-              playbackStartedRef.current = true
-            }}
-            onCanPlay={() => setMediaError('')}
-            preload="none"
-            playsInline
-          />
+          {/* Hardware-decoded frames are padded to 16-row blocks; at fractional
+              heights Chrome can blend those garbage rows into the bottom line.
+              The video hangs 3px below this clipping wrapper to hide it. */}
+          <div
+            className={`relative flex justify-center overflow-hidden rounded-xl bg-black ${
+              wide ? 'w-[min(100cqw,calc(100cqh*var(--ar)))]' : ''
+            }`}
+            style={wide ? ({ '--ar': aspectNumber(videoAspectRatio) } as CSSProperties) : undefined}
+          >
+            {badge}
+            <video
+              ref={mediaRef}
+              src={source.kind === 'direct' ? source.url : undefined}
+              className="-mb-[3px] w-full cursor-pointer rounded-xl bg-black"
+              style={{ aspectRatio: videoAspectRatio }}
+              onClick={togglePlay}
+              onPause={handlePause}
+              onTimeUpdate={handleTimeUpdate}
+              onEnded={handleEnded}
+              onLoadedMetadata={handleLoadedMetadata}
+              onError={handleMediaError}
+              onPlaying={() => {
+                playbackStartedRef.current = true
+              }}
+              onCanPlay={() => setMediaError('')}
+              preload="none"
+              playsInline
+            />
+          </div>
         </div>
         {errorBox}
         {/* Keyed so toggling wide reorders them without remounting. */}

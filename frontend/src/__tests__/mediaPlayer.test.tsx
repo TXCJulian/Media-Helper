@@ -450,7 +450,8 @@ describe('slots, wide fill mode and preview badge', () => {
     const { container } = render(<MediaPlayer {...baseProps({ wide: true })} />)
     const video = container.querySelector('video') as HTMLVideoElement
     expect(video.style.maxHeight).toBe('')
-    expect(video.parentElement?.className).toContain('min-h-[160px]')
+    // The stage around the video box takes the free height.
+    expect(video.parentElement?.parentElement?.className).toContain('min-h-[160px]')
   })
 
   it('preview badge on video', () => {
@@ -482,10 +483,24 @@ describe('slots, wide fill mode and preview badge', () => {
       <MediaPlayer {...baseProps({ wide: true, footer: <p>foot</p> })} />,
     )
     const root = container.firstElementChild as HTMLElement
-    const videoWrapper = (container.querySelector('video') as HTMLVideoElement).parentElement!
+    const stage = (container.querySelector('video') as HTMLVideoElement).parentElement!
+      .parentElement!
     for (const child of Array.from(root.children)) {
-      if (child === videoWrapper) continue
+      if (child === stage) continue
       expect(child.className).toContain('shrink-0')
     }
+  })
+
+  it('wide video box follows the video aspect ratio, so no black bars', () => {
+    const { container } = render(
+      <MediaPlayer {...baseProps({ wide: true, videoWidth: 1920, videoHeight: 800 })} />,
+    )
+    const video = container.querySelector('video') as HTMLVideoElement
+    const box = video.parentElement!
+    const stage = box.parentElement!
+    expect(video.getAttribute('style')).toContain('aspect-ratio: 1920 / 800')
+    expect(Number(box.style.getPropertyValue('--ar'))).toBeCloseTo(2.4)
+    expect(box.className).toContain('w-[min(100cqw,calc(100cqh*var(--ar)))]')
+    expect(stage.className).toContain('[container-type:size]')
   })
 })

@@ -6,7 +6,6 @@ import TrimControls from '@/components/cutter/TrimControls'
 import OutputSettings from '@/components/cutter/OutputSettings'
 import AudioTrackSelect from '@/components/cutter/AudioTrackSelect'
 import JobManager from '@/components/cutter/JobManager'
-import JobsDrawer from '@/components/cutter/JobsDrawer'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import FormSection from '@/components/ui/FormSection'
 import { connectSSE } from '@/lib/sse'
@@ -190,7 +189,6 @@ export default function CutterPanel({
   const [statusFailed, setStatusFailed] = useState(false)
   const [wide, setWide] = useState(readWideLayout)
   const [filesCollapsed, setFilesCollapsed] = useState(readFilesCollapsed)
-  const [jobsOpen, setJobsOpen] = useState(false)
   const wideViewport = useMediaQuery(WIDE_QUERY)
   // The stored preference only takes effect where three columns fit.
   const wideActive = wide && wideViewport
@@ -843,15 +841,6 @@ export default function CutterPanel({
               <div className="inline-flex items-center gap-2 rounded-full border border-white/6 bg-white/[0.03] px-4 py-1.5 text-[0.72rem] text-[var(--text-tertiary)]">
                 {ffmpegInfo}
               </div>
-              <button
-                type="button"
-                aria-haspopup="dialog"
-                aria-expanded={jobsOpen}
-                onClick={() => setJobsOpen(true)}
-                className={`${headerButtonClass} ${headerButtonIdle} px-4 text-[0.8rem] font-medium`}
-              >
-                Jobs
-              </button>
             </>
           )}
           <button
@@ -1159,6 +1148,13 @@ export default function CutterPanel({
                 color="emerald"
                 idleMessage="Ready to cut..."
               />
+              <JobManager
+                className="shrink-0"
+                activeJobId={jobId}
+                onLog={(msg) => onLog([...log, msg])}
+                onOpenJob={handleOpenJob}
+                showBaseLabel={showBaseLabel}
+              />
             </>
           ) : (
             <>
@@ -1174,20 +1170,7 @@ export default function CutterPanel({
           )}
         </div>
       </form>
-      {wideActive ? (
-        <JobsDrawer open={jobsOpen} onClose={() => setJobsOpen(false)}>
-          <JobManager
-            variant="drawer"
-            activeJobId={jobId}
-            onLog={(msg) => onLog([...log, msg])}
-            onOpenJob={(job) => {
-              setJobsOpen(false)
-              void handleOpenJob(job)
-            }}
-            showBaseLabel={showBaseLabel}
-          />
-        </JobsDrawer>
-      ) : (
+      {!wideActive && (
         <>
           <JobManager
             activeJobId={jobId}

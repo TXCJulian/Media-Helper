@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useState } from 'react'
 import CutterPanel from '@/components/CutterPanel'
@@ -114,60 +114,36 @@ beforeEach(() => {
 })
 
 const wideOn = () => localStorage.setItem('cutter-wide-layout', 'true')
-const jobsButton = () => screen.getByRole('button', { name: 'Jobs' })
-
-async function openDrawer() {
-  fireEvent.click(jobsButton())
-  return screen.findByRole('dialog', { name: 'Jobs' })
-}
-
-describe('Cutter jobs drawer', () => {
-  it('jobs button only in wide mode', () => {
-    render(<Harness />)
-    expect(screen.queryByRole('button', { name: 'Jobs' })).toBeNull()
-  })
-
-  it('opens a dialog that lists jobs', async () => {
+describe('Cutter jobs in wide mode', () => {
+  it('lists jobs under the output log in the export column', async () => {
     wideOn()
     render(<Harness />)
-    const dialog = await openDrawer()
-    expect(dialog.getAttribute('aria-modal')).toBe('true')
-    expect(jobsButton().getAttribute('aria-haspopup')).toBe('dialog')
-    expect(await screen.findByText('movie.mkv')).toBeTruthy()
-    expect(api.listJobs).toHaveBeenCalledTimes(1)
+    const exportCol = screen.getByTestId('cutter-col-export')
+    const jobsHeader = within(exportCol).getByText(/^Jobs/)
+    const output = within(exportCol).getByText('Output')
+    expect(
+      output.compareDocumentPosition(jobsHeader) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    fireEvent.click(jobsHeader)
+    expect(await within(exportCol).findByText('movie.mkv')).toBeTruthy()
   })
 
-  it('escape closes and restores focus', async () => {
+  it('no jobs drawer or header jobs button', () => {
     wideOn()
     render(<Harness />)
-    jobsButton().focus()
-    await openDrawer()
-    fireEvent.keyDown(document, { key: 'Escape' })
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(document.activeElement).toBe(jobsButton())
+    expect(document.querySelector('[aria-haspopup="dialog"]')).toBeNull()
   })
 
-  it('backdrop and close button close', async () => {
+  it('opening a job from the export column loads it', async () => {
     wideOn()
     render(<Harness />)
-    await openDrawer()
-    fireEvent.click(screen.getByTestId('jobs-drawer-backdrop'))
-    expect(screen.queryByRole('dialog')).toBeNull()
-    await openDrawer()
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-    expect(screen.queryByRole('dialog')).toBeNull()
-  })
-
-  it('opening a job loads it and closes the drawer', async () => {
-    wideOn()
-    render(<Harness />)
-    await openDrawer()
+    fireEvent.click(within(screen.getByTestId('cutter-col-export')).getByText(/^Jobs/))
+    const open = await screen.findByRole('button', { name: 'Open job settings' })
     await act(async () => {
-      fireEvent.click(await screen.findByRole('button', { name: 'Open job settings' }))
+      fireEvent.click(open)
     })
     await waitFor(() => expect(api.fetchProbe).toHaveBeenCalled())
     expect(api.fetchProbe.mock.calls[0]![0]).toBe('Dir/movie.mkv')
-    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('ffmpeg chip in wide header, footer pill in normal mode', async () => {
@@ -189,22 +165,5 @@ describe('Cutter jobs drawer', () => {
     expect(api.listJobs).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText(/^Jobs/))
     await waitFor(() => expect(api.listJobs).toHaveBeenCalledTimes(1))
-  })
-
-  it('tab keeps focus inside the drawer', async () => {
-    wideOn()
-    render(<Harness />)
-    const dialog = await openDrawer()
-    await screen.findByText('movie.mkv')
-    const focusables = Array.from(
-      dialog.querySelectorAll<HTMLElement>('button:not([disabled]), a[href]'),
-    )
-    const first = focusables[0]!
-    const last = focusables[focusables.length - 1]!
-    last.focus()
-    fireEvent.keyDown(document, { key: 'Tab' })
-    expect(document.activeElement).toBe(first)
-    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
-    expect(document.activeElement).toBe(last)
   })
 })
