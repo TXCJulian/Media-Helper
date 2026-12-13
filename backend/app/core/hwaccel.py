@@ -25,6 +25,9 @@ _tonemap_route: str | None = None  # set once by get_tonemap_route()
 # (backend, codec, pix_fmt) -> whether the GPU decodes it (hw_decode_works)
 _hw_decode_ok: dict[tuple[str, str, str], bool] = {}
 _hw_decode_lock = threading.Lock()
+# One lock per (backend, codec, pix_fmt): a slow probe of one kind of stream
+# must not hold up encoder launches for other kinds.
+_hw_decode_key_locks: dict[tuple[str, str, str], threading.Lock] = {}
 _HW_DECODE_PROBE_TIMEOUT = 15
 
 # ---------------------------------------------------------------------------
@@ -114,6 +117,16 @@ _HWACCEL_INPUT_ARGS: dict[str, list[str]] = {
     "amd": ["-hwaccel", "auto"],
     "vaapi": ["-hwaccel", "vaapi", "-vaapi_device", config.VAAPI_DEVICE],
     "off": [],
+}
+
+# hw_decode_works probes with the arguments of the GPU-frame encode path
+# (app.cutter.hls_encode): frames stay on the GPU, so a stream the decoder
+# cannot handle fails instead of silently decoding in software.
+_HW_DECODE_PROBE_ARGS: dict[str, list[str]] = {
+    "nvidia": ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"],
+}
+_HW_DECODE_PROBE_FILTER: dict[str, list[str]] = {
+    "nvidia": ["-vf", "scale_cuda=format=nv12"],
 }
 
 
@@ -473,16 +486,27 @@ def hw_decode_works(filepath: str, codec: str, pix_fmt: str) -> bool:
     Pascal card, 10-bit H.264 on any NVDEC, ...) ffmpeg may decode no video
     at all and hang.  So decode one frame of *filepath* with ``-xerror`` the
     first time a (backend, codec, pixel format) combination is seen, and
-    cache the answer.  A timeout or any error counts as "no".
+    cache the answer.  The probe uses the input arguments of the GPU-frame
+    encode path (``_HW_DECODE_PROBE_ARGS``): plain ``-hwaccel cuda`` quietly
+    falls back to software decoding, so it would pass for streams NVDEC
+    cannot decode.  An error counts as "no" and is cached; a timeout counts
+    as "no" for this call only (a slow file on network storage says nothing
+    about the GPU).
     """
     _ensure_detected()
     backend = _backend
-    hw_args = _HWACCEL_INPUT_ARGS.get(backend, [])
+    hw_args = _HW_DECODE_PROBE_ARGS.get(backend) or _HWACCEL_INPUT_ARGS.get(backend, [])
     if not hw_args:
         return False
     key = (backend, (codec or "").lower(), (pix_fmt or "").lower())
     with _hw_decode_lock:
         cached = _hw_decode_ok.get(key)
+        if cached is not None:
+            return cached
+        key_lock = _hw_decode_key_locks.setdefault(key, threading.Lock())
+    with key_lock:
+        with _hw_decode_lock:
+            cached = _hw_decode_ok.get(key)
         if cached is not None:
             return cached
         cmd = [
@@ -497,6 +521,7 @@ def hw_decode_works(filepath: str, codec: str, pix_fmt: str) -> bool:
             filepath,
             "-map",
             "0:v:0",
+            *_HW_DECODE_PROBE_FILTER.get(backend, []),
             "-frames:v",
             "1",
             "-f",
@@ -516,10 +541,18 @@ def hw_decode_works(filepath: str, codec: str, pix_fmt: str) -> bool:
             )
             ok = result.returncode == 0
             detail = (result.stderr or "").strip().splitlines()[:1]
+            cache = True
+        except subprocess.TimeoutExpired as e:
+            ok = False
+            detail = [str(e)]
+            cache = False
         except (OSError, subprocess.SubprocessError) as e:
             ok = False
             detail = [str(e)]
-        _hw_decode_ok[key] = ok
+            cache = True
+        if cache:
+            with _hw_decode_lock:
+                _hw_decode_ok[key] = ok
     if ok:
         logger.info("Hardware decode (%s) works for %s %s", backend, key[1], key[2])
     else:

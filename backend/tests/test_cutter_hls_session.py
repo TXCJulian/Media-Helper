@@ -568,3 +568,52 @@ def test_spawn_uses_no_stdin_and_drains_stderr(monkeypatch):
     assert calls["stdin"] is subprocess.DEVNULL
     assert calls["stdout"] is subprocess.DEVNULL
     assert calls["stderr"] is subprocess.PIPE
+
+
+def test_segment_request_during_delete_creates_nothing(env, monkeypatch):
+    # A request that arrives while the job folder is being removed must not
+    # recreate jobs/<id>/hls/... or start ffmpeg, even when no HLS run was
+    # active before the delete.
+    from app.cutter import jobs as jobs_module
+
+    job_id = create_job("local", env.src, "movie.mkv")
+    job_dir = os.path.join(config.CUTTER_JOBS_DIR, job_id)
+    real_remove = jobs_module._remove_tree_with_retries
+    outcome = {}
+
+    def remove_with_request(path):
+        try:
+            session = get_session(job_id, env.src, INFO)
+            get_segment_path(session, "video", 0)
+            outcome["result"] = "served"
+        except (ValueError, SegmentUnavailable) as exc:
+            outcome["result"] = type(exc).__name__
+        real_remove(path)
+
+    monkeypatch.setattr(jobs_module, "_remove_tree_with_retries", remove_with_request)
+    delete_job(job_id)
+    assert outcome["result"] == "ValueError"
+    assert env.procs == []
+    assert not os.path.exists(job_dir)
+
+
+def test_idle_sessions_without_a_run_expire(env):
+    session = env.new_session()
+    proc = start_and_serve(env, session, 0)
+    proc.finish(0)
+    assert wait_until(lambda: session.run is None or session.run.exited)
+    key = next(k for k, s in hls._sessions.items() if s is session)
+    reap_idle_sessions(time.monotonic() + hls.SESSION_EXPIRE_SECONDS - 5)
+    assert key in hls._sessions
+    reap_idle_sessions(time.monotonic() + hls.SESSION_EXPIRE_SECONDS + 5)
+    assert key not in hls._sessions
+    assert session.closed
+
+
+def test_find_session_returns_existing_session(env):
+    session = env.new_session()
+    assert hls.find_session(session.job_id, env.src) is session
+    other = env.src + ".other"
+    with open(other, "wb") as f:
+        f.write(b"other")
+    assert hls.find_session(session.job_id, other) is None

@@ -421,3 +421,30 @@ def test_content_duration_gives_up_after_three_empty_probes(monkeypatch, caplog)
     assert len(calls) == 3
     warnings = [r for r in caplog.records if r.levelname == "WARNING"]
     assert len(warnings) == 1
+
+
+def _colour_payload(transfer, primaries):
+    return {
+        "format": {"duration": "10", "format_name": "matroska"},
+        "streams": [
+            {
+                "index": 0,
+                "codec_type": "video",
+                "codec_name": "hevc",
+                "color_transfer": transfer,
+                "color_primaries": primaries,
+            }
+        ],
+    }
+
+
+def test_probe_file_sdr_wide_gamut_is_not_hdr(monkeypatch):
+    # SDR UHD masters use bt2020 primaries with an SDR transfer; tone-mapping
+    # them would only darken the picture.
+    monkeypatch.setattr(subprocess, "run", _fake_run(_colour_payload("bt2020-10", "bt2020")))
+    assert probe_file("x.mkv")["is_hdr"] is False
+
+
+def test_probe_file_hlg_is_hdr(monkeypatch):
+    monkeypatch.setattr(subprocess, "run", _fake_run(_colour_payload("arib-std-b67", "bt2020")))
+    assert probe_file("x.mkv")["is_hdr"] is True

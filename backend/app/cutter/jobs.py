@@ -280,9 +280,15 @@ def delete_job(job_id: str) -> None:
     """Delete a job and all its files."""
     job_dir = get_job_dir(job_id)
     try:
-        # Also stops HLS ffmpeg runs (job operations with cancel events);
-        # requests waiting on them give up once their run has stopped.
+        # Marks the job as being deleted and stops HLS ffmpeg runs (job
+        # operations with cancel events); requests waiting on them give up
+        # once their run has stopped.
         _cancel_job_operations(job_id)
+        # Close the sessions before the folder goes: none can be created now,
+        # so no request recreates jobs/<id>/hls/... or starts ffmpeg.
+        from app.cutter.hls import stop_job_sessions
+
+        stop_job_sessions(job_id)
         _remove_tree_with_retries(job_dir)
     finally:
         # Deferred import: app.cutter.hls imports this module.

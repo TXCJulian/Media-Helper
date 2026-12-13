@@ -265,6 +265,10 @@ def _hls_open(file_id: str) -> tuple[hls.HlsSession, dict]:
     resolved = resolve_cutter_path(path, source, job_id, base_label=base)
     if not os.path.isfile(resolved):
         raise HTTPException(status_code=404, detail="File not found")
+    # Playlist and segment requests of a running preview reuse its probe.
+    existing = hls.find_session(job_id, resolved)
+    if existing is not None:
+        return existing, existing.info
     try:
         info = probe_file(resolved)
     except RuntimeError as e:

@@ -504,3 +504,86 @@ describe('slots, wide fill mode and preview badge', () => {
     expect(stage.className).toContain('[container-type:size]')
   })
 })
+
+describe('MediaPlayer native HLS (Safari)', () => {
+  function withNativeHls<T>(fn: () => T): T {
+    FakeHls.supported = false
+    const spy = vi
+      .spyOn(HTMLMediaElement.prototype, 'canPlayType')
+      .mockImplementation((type: string) =>
+        type === 'application/vnd.apple.mpegurl' ? 'maybe' : '',
+      )
+    try {
+      return fn()
+    } finally {
+      spy.mockRestore()
+    }
+  }
+
+  it('keeps the direct src when switching from native HLS to a direct file', () => {
+    withNativeHls(() => {
+      const { container, rerender } = render(
+        <MediaPlayer {...baseProps({ source: hlsSource })} />,
+      )
+      const video = container.querySelector('video') as HTMLVideoElement
+      expect(video.getAttribute('src')).toBe(HLS_URL)
+      rerender(<MediaPlayer {...baseProps({ source: { kind: 'direct', url: '/cutter/stream/next' } })} />)
+      expect(video.getAttribute('src')).toBe('/cutter/stream/next')
+    })
+  })
+
+  it('switches the audio track through the element in native HLS', () => {
+    withNativeHls(() => {
+      const tracks = Object.assign(new EventTarget(), {
+        0: { enabled: true },
+        1: { enabled: false },
+        2: { enabled: false },
+        length: 3,
+      })
+      Object.defineProperty(HTMLMediaElement.prototype, 'audioTracks', {
+        configurable: true,
+        get: () => tracks,
+      })
+      try {
+        render(<MediaPlayer {...baseProps({ source: hlsSource, hlsAudioStreamIndex: 1 })} />)
+        expect([tracks[0].enabled, tracks[1].enabled, tracks[2].enabled]).toEqual([
+          false,
+          true,
+          false,
+        ])
+        // Tracks that appear later (after the playlist loads) are set too.
+        tracks[1].enabled = false
+        tracks[0].enabled = true
+        act(() => {
+          tracks.dispatchEvent(new Event('addtrack'))
+        })
+        expect(tracks[1].enabled).toBe(true)
+        expect(tracks[0].enabled).toBe(false)
+      } finally {
+        delete (HTMLMediaElement.prototype as unknown as Record<string, unknown>).audioTracks
+      }
+    })
+  })
+})
+
+describe('MediaPlayer direct video without a decodable picture', () => {
+  function loadWithVideoWidth(width: number, isVideo = true) {
+    const onDirectPlaybackFailed = vi.fn()
+    const { container } = render(
+      <MediaPlayer {...baseProps({ isVideo, onDirectPlaybackFailed })} />,
+    )
+    const media = container.querySelector(isVideo ? 'video' : 'audio') as HTMLMediaElement
+    Object.defineProperty(media, 'videoWidth', { configurable: true, value: width })
+    Object.defineProperty(media, 'videoHeight', { configurable: true, value: width ? 1080 : 0 })
+    fireEvent.loadedMetadata(media)
+    return onDirectPlaybackFailed
+  }
+
+  it('falls back to the converted preview when the video track has no picture', () => {
+    expect(loadWithVideoWidth(0)).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays on direct play when the picture decodes', () => {
+    expect(loadWithVideoWidth(1920)).not.toHaveBeenCalled()
+  })
+})

@@ -513,3 +513,64 @@ def test_unsupported_hw_decode_keeps_vaapi_upload_device(monkeypatch):
     assert cmd.index("-vaapi_device") < cmd.index("-i")
     assert "hwupload" in _video_filter(cmd)
     assert "scale_vaapi" not in _video_filter(cmd)
+
+
+def test_nvidia_hw_decode_probe_keeps_frames_on_the_gpu(monkeypatch, _decode_cache):
+    # Plain -hwaccel cuda falls back to software decoding for H.264 High 10 or
+    # HEVC 4:2:2, so the probe would pass while the real encode (cuda frames +
+    # scale_cuda) fails. Probe with the same input arguments.
+    monkeypatch.setattr(hwaccel, "_backend", "nvidia")
+    calls = []
+    monkeypatch.setattr(hwaccel.subprocess, "run", _decode_run(0, calls))
+    hwaccel.hw_decode_works("/m/a.mkv", "h264", "yuv420p10le")
+    cmd = calls[0]
+    assert cmd[cmd.index("-hwaccel_output_format") + 1] == "cuda"
+    assert cmd.index("-hwaccel_output_format") < cmd.index("-i")
+    assert "scale_cuda" in cmd[cmd.index("-vf") + 1]
+
+
+def test_hw_decode_timeout_is_not_cached(monkeypatch, _decode_cache):
+    # A slow first file (network storage) must not turn hardware decoding off
+    # for every file of its kind until restart.
+    monkeypatch.setattr(hwaccel, "_backend", "nvidia")
+    monkeypatch.setattr(
+        hwaccel.subprocess,
+        "run",
+        _decode_run(raises=subprocess.TimeoutExpired("ffmpeg", 15)),
+    )
+    assert hwaccel.hw_decode_works("/m/a.mkv", "hevc", "yuv420p") is False
+    calls = []
+    monkeypatch.setattr(hwaccel.subprocess, "run", _decode_run(0, calls))
+    assert hwaccel.hw_decode_works("/m/b.mkv", "hevc", "yuv420p") is True
+    assert len(calls) == 1
+
+
+def test_hw_decode_probe_does_not_block_other_kinds(monkeypatch, _decode_cache):
+    import threading
+
+    monkeypatch.setattr(hwaccel, "_backend", "nvidia")
+    release = threading.Event()
+    entered = threading.Event()
+
+    def run(cmd, *_a, **_k):
+        if "/m/slow.mkv" in cmd:
+            entered.set()
+            release.wait(5)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(hwaccel.subprocess, "run", run)
+    slow = threading.Thread(
+        target=hwaccel.hw_decode_works, args=("/m/slow.mkv", "hevc", "yuv420p10le")
+    )
+    slow.start()
+    try:
+        assert entered.wait(2)
+        done = threading.Event()
+        threading.Thread(
+            target=lambda: (hwaccel.hw_decode_works("/m/a.mkv", "h264", "yuv420p"), done.set()),
+            daemon=True,
+        ).start()
+        assert done.wait(1), "a probe for another codec waited behind the slow one"
+    finally:
+        release.set()
+        slow.join(2)

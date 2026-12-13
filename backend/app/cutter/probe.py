@@ -255,7 +255,9 @@ def probe_file(filepath: str) -> dict:
     color_primaries = (
         (video_stream.get("color_primaries") or "") if video_stream else ""
     )
-    is_hdr = color_transfer in _HDR_TRANSFERS or color_primaries == "bt2020"
+    # HDR is decided by the transfer alone: SDR UHD masters use bt2020
+    # primaries with an SDR transfer and must not be tone-mapped.
+    is_hdr = color_transfer in _HDR_TRANSFERS
     try:
         start_time = float(fmt.get("start_time") or 0.0)
     except (TypeError, ValueError):

@@ -138,3 +138,15 @@ def test_hls_feature_gate(tmp_path):
 def test_hls_requires_auth(auth_client):
     fid = encode_file_id("server", "a.mkv", str(uuid.uuid4()), base="x")
     assert auth_client.get(f"/cutter/hls/{fid}/master.m3u8").status_code == 401
+
+
+def test_existing_session_skips_ffprobe(client, fid, session):
+    # Segment and playlist requests of a running preview reuse the session's
+    # probe instead of running ffprobe each time.
+    session.info = INFO
+    with patch("app.cutter.routes.hls.find_session", return_value=session), patch(
+        "app.cutter.routes.probe_file", side_effect=RuntimeError("ffprobe failed")
+    ) as probe:
+        r = client.get(f"/cutter/hls/{fid}/video.m3u8")
+    assert r.status_code == 200
+    probe.assert_not_called()

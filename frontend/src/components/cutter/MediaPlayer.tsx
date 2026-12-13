@@ -112,6 +112,8 @@ function getFriendlyMediaError(technical: string, code: number): string {
   return 'Playback failed for this media source.'
 }
 
+type NativeAudioTracks = EventTarget & { length: number; [index: number]: { enabled: boolean } }
+
 export default function MediaPlayer({
   source,
   mediaKey,
@@ -317,6 +319,9 @@ export default function MediaPlayer({
       el.load()
       if (resumeAt > 0) el.currentTime = resumeAt
       return () => {
+        // On a switch to a direct file React has already set the new src by
+        // the time this runs; only clear what this effect set.
+        if (el.getAttribute('src') !== source.url) return
         el.removeAttribute('src')
         el.load()
       }
@@ -326,8 +331,27 @@ export default function MediaPlayer({
 
   // Switch the HLS audio rendition; renditions follow probe.audio_streams order.
   useEffect(() => {
+    if (hlsAudioStreamIndex == null || source.kind !== 'hls') return
     const hls = hlsRef.current
-    if (!hls || hlsAudioStreamIndex == null) return
+    if (!hls) {
+      // Native HLS (Safari): the element lists the renditions itself.
+      // AudioTrackList is Safari-only and missing from TypeScript's DOM types.
+      const tracks = (mediaRef.current as (HTMLMediaElement & { audioTracks?: NativeAudioTracks }) | null)
+        ?.audioTracks
+      if (!tracks) return
+      const applyNative = () => {
+        for (let i = 0; i < tracks.length; i++) {
+          const track = tracks[i]
+          const enabled = i === hlsAudioStreamIndex
+          if (track && track.enabled !== enabled) track.enabled = enabled
+        }
+      }
+      applyNative()
+      tracks.addEventListener('addtrack', applyNative)
+      return () => {
+        tracks.removeEventListener('addtrack', applyNative)
+      }
+    }
     const apply = () => {
       if (hls.audioTrack !== hlsAudioStreamIndex) hls.audioTrack = hlsAudioStreamIndex
     }
@@ -404,8 +428,14 @@ export default function MediaPlayer({
     if (!(el instanceof HTMLVideoElement)) return
     if (el.videoWidth > 0 && el.videoHeight > 0) {
       setLoadedAspectRatio(`${el.videoWidth} / ${el.videoHeight}`)
+    } else if (isVideo && source.kind === 'direct' && !playbackStartedRef.current) {
+      // The browser can read the file but not decode its video (HEVC without
+      // hardware support, Firefox): it would play sound over a black picture
+      // and raise no error. Use the converted preview instead.
+      console.warn('[MediaPlayer]', 'no decodable video track, src:', source.url)
+      onDirectFailedRef.current()
     }
-  }, [])
+  }, [isVideo, source.kind, source.url])
 
   const handleEnded = useCallback(() => {
     const el = mediaRef.current

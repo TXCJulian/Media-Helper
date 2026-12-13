@@ -111,7 +111,7 @@ More companion services following this pattern may be added as GPU-heavy feature
 - Video re-encoding support (H.264, H.265, VP9, AV1) with keep-quality option
 - Stream copy mode for lossless, instant cuts
 - Server file browser or direct file upload (up to 50 GB)
-- Files browsers cannot play (HEVC, DTS/AC3 audio, HDR, 4K and similar) are converted on the fly while you watch: H.264 SDR up to 1080p, with HDR tone-mapped to SDR and GPU encoding used when available. There is nothing to wait for or to pick, and no converted copy of the whole file is made
+- Files browsers cannot play (DTS/AC3 audio, HDR, codecs such as MPEG-2, or HEVC in a browser without HEVC decoding) are converted on the fly while you watch: H.264 SDR up to 1080p, with HDR tone-mapped to SDR and GPU encoding used when available. There is nothing to wait for or to pick, and no converted copy of the whole file is made
 - Jump anywhere in a converted file: seeking to any point (for example minute 40) starts the conversion there, and switching audio tracks keeps working
 - "Wide layout" toggle in the cutter header uses the full window width instead of the default width cap; the choice is remembered in your browser
 - Job-based workflow with persistent state and output downloads

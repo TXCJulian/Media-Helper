@@ -30,6 +30,7 @@ from app.cutter.processes import (
     _close_pipe,
     _compact_process_error,
     _end_job_operation,
+    _job_is_deleting,
     _register_job_process,
     _stop_process,
     _unregister_job_process,
@@ -163,6 +164,9 @@ MAX_HLS_ENCODERS = 2
 RESTART_WINDOW = 3
 THROTTLE_AHEAD = 30
 IDLE_TIMEOUT = 60
+# A session without a running encoder and without requests for this long is
+# dropped (its cached segments stay on disk for the next session).
+SESSION_EXPIRE_SECONDS = 1800
 SEGMENT_WAIT_TIMEOUT = 90
 
 _POLL_SECONDS = 0.1
@@ -301,11 +305,26 @@ def get_session(job_id: str, filepath: str, info: dict) -> HlsSession:
         if segment_count(content) <= 0:
             raise ValueError("Source has no playable duration")
         out_dir = os.path.join(job_dir, "hls", key[1])
-        _prepare_session_dir(out_dir, renditions)
-        session = HlsSession(job_id, filepath, info, out_dir, renditions, content)
+        # Under the registry lock: a delete marks the job before it closes
+        # the sessions, so a session is either closed by it or never created
+        # (and never recreates the job folder it is removing).
         with _registry_lock:
+            if _job_is_deleting(job_id):
+                raise ValueError(f"Job is being deleted: {job_id}")
+            _prepare_session_dir(out_dir, renditions)
+            session = HlsSession(job_id, filepath, info, out_dir, renditions, content)
             _sessions[key] = session
         return session
+
+
+def find_session(job_id: str, filepath: str) -> HlsSession | None:
+    """Return the open session for *filepath* in job *job_id*, if there is one.
+
+    Keyed like ``get_session`` (path and mtime), so a changed file has none.
+    """
+    key = (job_id, _preview_cache_key(filepath))
+    with _registry_lock:
+        return _sessions.get(key)
 
 
 def _check_rendition(session: HlsSession, rendition: str) -> None:
@@ -774,13 +793,24 @@ def reap_idle_sessions(now: float | None = None) -> None:
     if now is None:
         now = time.monotonic()
     stopped: list[tuple[HlsSession, _Run]] = []
+    expired: list[HlsSession] = []
     with _registry_lock:
-        for session in _sessions.values():
+        for key, session in list(_sessions.items()):
             run = session.run
             if run is not None and run.active and _is_idle(session, run, now):
                 _mark_stop(run, "idle")
                 stopped.append((session, run))
+            elif (
+                (run is None or run.exited)
+                and session.waiters == 0
+                and now - session.last_request > SESSION_EXPIRE_SECONDS
+            ):
+                del _sessions[key]
+                session.closed = True
+                expired.append(session)
     _stop_runs(stopped)
+    for session in expired:
+        _notify(session)
 
 
 def stop_job_sessions(job_id: str) -> None:

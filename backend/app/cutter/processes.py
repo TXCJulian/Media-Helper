@@ -117,6 +117,14 @@ def _get_job_activity_state(
         return state
 
 
+def _job_is_deleting(job_id: str) -> bool:
+    state = _get_job_activity_state(job_id)
+    if state is None:
+        return False
+    with state.condition:
+        return state.deleting
+
+
 def _begin_job_operation(
     job_id: str, cancel_event: threading.Event | None = None
 ) -> None:
@@ -203,9 +211,10 @@ def _job_has_active_operations(job_id: str) -> bool:
 
 
 def _cancel_job_operations(job_id: str, timeout: float = _DELETE_WAIT_SECONDS) -> None:
-    state = _get_job_activity_state(job_id)
-    if state is None:
-        return
+    # Always mark the job as being deleted, even with nothing running: work
+    # that starts during the delete (an HLS segment request) must be refused.
+    state = _get_job_activity_state(job_id, create=True)
+    assert state is not None
 
     with state.condition:
         state.deleting = True
