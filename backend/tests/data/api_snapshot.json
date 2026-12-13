@@ -1476,6 +1476,194 @@
           "summary": "List Cutter Files"
         }
       },
+      "/cutter/hls/{file_id}/master.m3u8": {
+        "get": {
+          "description": "Master playlist listing the video and audio renditions of a source.",
+          "operationId": "cutter_hls_master_cutter_hls__file_id__master_m3u8_get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "file_id",
+              "required": true,
+              "schema": {
+                "title": "File Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "HLS master playlist"
+        }
+      },
+      "/cutter/hls/{file_id}/{rendition}.m3u8": {
+        "get": {
+          "description": "VOD media playlist of one rendition (video or audio<index>).",
+          "operationId": "cutter_hls_playlist_cutter_hls__file_id___rendition__m3u8_get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "file_id",
+              "required": true,
+              "schema": {
+                "title": "File Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "path",
+              "name": "rendition",
+              "required": true,
+              "schema": {
+                "title": "Rendition",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "HLS media playlist"
+        }
+      },
+      "/cutter/hls/{file_id}/{rendition}/init.mp4": {
+        "get": {
+          "description": "fMP4 initialization segment of one rendition.",
+          "operationId": "cutter_hls_init_cutter_hls__file_id___rendition__init_mp4_get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "file_id",
+              "required": true,
+              "schema": {
+                "title": "File Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "path",
+              "name": "rendition",
+              "required": true,
+              "schema": {
+                "title": "Rendition",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "HLS init segment"
+        }
+      },
+      "/cutter/hls/{file_id}/{rendition}/{n}.m4s": {
+        "get": {
+          "description": "One fMP4 media segment; waits for the encoder (503 with Retry-After when it cannot be delivered in time).",
+          "operationId": "cutter_hls_segment_cutter_hls__file_id___rendition___n__m4s_get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "file_id",
+              "required": true,
+              "schema": {
+                "title": "File Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "path",
+              "name": "rendition",
+              "required": true,
+              "schema": {
+                "title": "Rendition",
+                "type": "string"
+              }
+            },
+            {
+              "in": "path",
+              "name": "n",
+              "required": true,
+              "schema": {
+                "title": "N",
+                "type": "integer"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "HLS media segment"
+        }
+      },
       "/cutter/jobs": {
         "get": {
           "description": "List all active jobs.",
@@ -3097,6 +3285,30 @@
     ],
     [
       "/cutter/files",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/cutter/hls/{file_id}/master.m3u8",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/cutter/hls/{file_id}/{rendition}.m3u8",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/cutter/hls/{file_id}/{rendition}/init.mp4",
+      [
+        "GET"
+      ]
+    ],
+    [
+      "/cutter/hls/{file_id}/{rendition}/{n}.m4s",
       [
         "GET"
       ]

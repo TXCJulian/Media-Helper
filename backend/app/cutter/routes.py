@@ -10,7 +10,7 @@ from email.utils import formatdate
 from urllib.parse import unquote
 
 from fastapi import APIRouter, Form, HTTPException, Query, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from app.core import config
 from app.core.paths import require_feature, validate_path
@@ -24,6 +24,7 @@ from app.cutter.audio_transcode import (
     start_background_audio_transcode,
     wait_for_audio_transcode,
 )
+from app.cutter import hls
 from app.cutter.cut import cut_file
 from app.cutter.jobs import (
     create_job,
@@ -233,6 +234,115 @@ def cutter_thumbnails(
         return Response(content=jpeg_bytes, media_type="image/jpeg")
     except RuntimeError as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ── HLS preview ─────────────────────────────────────────────────────────
+# Plain ``def`` on purpose: a segment request can wait up to ~90 s for the
+# encoder, which must happen in the threadpool and not on the event loop.
+
+_HLS_PLAYLIST_TYPE = "application/vnd.apple.mpegurl"
+
+
+def _hls_open(file_id: str) -> tuple[hls.HlsSession, dict]:
+    """Decode *file_id* and return (session, probe info) for its HLS preview."""
+    require_feature("cutter")
+    try:
+        source, job_id, base, path = decode_file_id(file_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not job_id:
+        raise HTTPException(status_code=400, detail="file_id has no job id")
+    resolved = resolve_cutter_path(path, source, job_id, base_label=base)
+    if not os.path.isfile(resolved):
+        raise HTTPException(status_code=404, detail="File not found")
+    try:
+        info = probe_file(resolved)
+    except RuntimeError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    try:
+        session = hls.get_session(job_id, resolved, info)
+    except ValueError as e:
+        try:
+            playable = float(info.get("duration") or 0) > 0
+        except (TypeError, ValueError):
+            playable = False
+        if not playable or not hls.list_renditions(info):
+            raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e))
+    return session, info
+
+
+def _hls_media_type(rendition: str) -> str:
+    return "video/mp4" if rendition == "video" else "audio/mp4"
+
+
+def _hls_file(session: hls.HlsSession, rendition: str, n: int | None) -> FileResponse:
+    try:
+        if n is None:
+            path = hls.get_init_path(session, rendition)
+        else:
+            path = hls.get_segment_path(session, rendition, n)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except hls.SegmentUnavailable as e:
+        raise HTTPException(
+            status_code=503, detail=str(e) or "Segment not available",
+            headers={"Retry-After": "1"},
+        )
+    return FileResponse(path, media_type=_hls_media_type(rendition))
+
+
+@router.get(
+    "/cutter/hls/{file_id}/master.m3u8",
+    summary="HLS master playlist",
+    description="Master playlist listing the video and audio renditions of a source.",
+)
+def cutter_hls_master(file_id: str):
+    _, info = _hls_open(file_id)
+    return Response(
+        hls.build_master_playlist(info),
+        media_type=_HLS_PLAYLIST_TYPE,
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@router.get(
+    "/cutter/hls/{file_id}/{rendition}.m3u8",
+    summary="HLS media playlist",
+    description="VOD media playlist of one rendition (video or audio<index>).",
+)
+def cutter_hls_playlist(file_id: str, rendition: str):
+    session, info = _hls_open(file_id)
+    if rendition not in session.renditions:
+        raise HTTPException(status_code=404, detail="Unknown rendition")
+    return Response(
+        hls.build_media_playlist(float(info.get("duration") or 0), rendition),
+        media_type=_HLS_PLAYLIST_TYPE,
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@router.get(
+    "/cutter/hls/{file_id}/{rendition}/init.mp4",
+    summary="HLS init segment",
+    description="fMP4 initialization segment of one rendition.",
+)
+def cutter_hls_init(file_id: str, rendition: str):
+    session, _ = _hls_open(file_id)
+    return _hls_file(session, rendition, None)
+
+
+@router.get(
+    "/cutter/hls/{file_id}/{rendition}/{n}.m4s",
+    summary="HLS media segment",
+    description=(
+        "One fMP4 media segment; waits for the encoder (503 with Retry-After "
+        "when it cannot be delivered in time)."
+    ),
+)
+def cutter_hls_segment(file_id: str, rendition: str, n: int):
+    session, _ = _hls_open(file_id)
+    return _hls_file(session, rendition, n)
 
 
 @router.get("/cutter/stream/{file_id}")

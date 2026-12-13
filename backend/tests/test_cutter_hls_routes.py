@@ -1,0 +1,127 @@
+import uuid
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.cutter import hls
+from app.cutter.jobs import encode_file_id
+from tests.test_auth import auth_client  # noqa: F401  (fixture)
+
+INFO = {
+    "duration": 30.0,
+    "video_codec": "hevc",
+    "audio_streams": [{"index": 1, "codec": "ac3"}],
+}
+
+
+@pytest.fixture
+def fid(tmp_media_dir, base_label):
+    (tmp_media_dir / "movie.mkv").write_bytes(b"\x00" * 10)
+    return encode_file_id("server", "movie.mkv", str(uuid.uuid4()), base=base_label)
+
+
+@pytest.fixture
+def session():
+    return SimpleNamespace(renditions=("video", "audio1"))
+
+
+@pytest.fixture
+def patched(session):
+    with patch("app.cutter.routes.probe_file", return_value=INFO), patch(
+        "app.cutter.routes.hls.get_session", return_value=session
+    ):
+        yield
+
+
+def test_master_playlist_route(client, fid, patched):
+    r = client.get(f"/cutter/hls/{fid}/master.m3u8")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("application/vnd.apple.mpegurl")
+    assert r.headers["cache-control"] == "no-cache"
+    assert r.text == hls.build_master_playlist(INFO)
+
+
+def test_media_playlist_route(client, fid, patched):
+    r = client.get(f"/cutter/hls/{fid}/audio1.m3u8")
+    assert r.status_code == 200
+    assert r.text == hls.build_media_playlist(30.0, "audio1")
+    assert r.headers["cache-control"] == "no-cache"
+
+
+def test_media_playlist_route_rejects_unknown_rendition(client, fid, patched):
+    assert client.get(f"/cutter/hls/{fid}/audio99.m3u8").status_code == 404
+
+
+def test_segment_route_serves_file(client, fid, patched, tmp_path):
+    seg = tmp_path / "5.m4s"
+    seg.write_bytes(b"segment-bytes")
+    with patch("app.cutter.routes.hls.get_segment_path", return_value=str(seg)):
+        r = client.get(f"/cutter/hls/{fid}/video/5.m4s")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "video/mp4"
+    assert r.content == b"segment-bytes"
+
+
+def test_audio_init_route_media_type(client, fid, patched, tmp_path):
+    init = tmp_path / "init.mp4"
+    init.write_bytes(b"init")
+    with patch("app.cutter.routes.hls.get_init_path", return_value=str(init)):
+        r = client.get(f"/cutter/hls/{fid}/audio1/init.mp4")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "audio/mp4"
+
+
+def test_segment_route_out_of_range_404(client, fid, patched):
+    with patch("app.cutter.routes.hls.get_segment_path", side_effect=ValueError("x")):
+        assert client.get(f"/cutter/hls/{fid}/video/999.m4s").status_code == 404
+
+
+def test_segment_route_503_on_unavailable(client, fid, patched):
+    with patch(
+        "app.cutter.routes.hls.get_segment_path",
+        side_effect=hls.SegmentUnavailable("timeout"),
+    ):
+        r = client.get(f"/cutter/hls/{fid}/video/5.m4s")
+    assert r.status_code == 503
+    assert r.headers["retry-after"] == "1"
+
+
+def test_hls_requires_job_id(client, tmp_media_dir, base_label):
+    (tmp_media_dir / "movie.mkv").write_bytes(b"\x00")
+    fid = encode_file_id("server", "movie.mkv", "", base=base_label)
+    assert client.get(f"/cutter/hls/{fid}/master.m3u8").status_code == 400
+
+
+def test_hls_tampered_file_id(client, fid):
+    assert client.get(f"/cutter/hls/{fid[:-4]}AAAA/master.m3u8").status_code == 400
+
+
+def test_hls_zero_duration_404(client, fid):
+    info = dict(INFO, duration=0)
+    with patch("app.cutter.routes.probe_file", return_value=info), patch(
+        "app.cutter.routes.hls.get_session", side_effect=ValueError("no duration")
+    ):
+        assert client.get(f"/cutter/hls/{fid}/master.m3u8").status_code == 404
+
+
+def test_hls_bad_job_400(client, fid):
+    with patch("app.cutter.routes.probe_file", return_value=INFO), patch(
+        "app.cutter.routes.hls.get_session", side_effect=ValueError("Job not found")
+    ):
+        assert client.get(f"/cutter/hls/{fid}/master.m3u8").status_code == 400
+
+
+def test_hls_feature_gate(tmp_path):
+    from tests.test_app_structure import _app_env
+
+    with _app_env("episodes", tmp_path) as main_mod:
+        with TestClient(main_mod.app) as c:
+            fid = encode_file_id("server", "a.mkv", str(uuid.uuid4()), base="x")
+            assert c.get(f"/cutter/hls/{fid}/master.m3u8").status_code == 404
+
+
+def test_hls_requires_auth(auth_client):
+    fid = encode_file_id("server", "a.mkv", str(uuid.uuid4()), base="x")
+    assert auth_client.get(f"/cutter/hls/{fid}/master.m3u8").status_code == 401
