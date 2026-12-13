@@ -17,6 +17,7 @@ _VIDEO_CODEC = "avc1.640028"
 _AUDIO_CODEC = "mp4a.40.2"
 _VIDEO_BANDWIDTH = 5_000_000
 _AUDIO_ONLY_BANDWIDTH = 200_000
+_MIN_SEGMENT_SECONDS = 0.01
 
 
 def _quote(value: str) -> str:
@@ -34,9 +35,14 @@ def list_renditions(info: dict) -> list[str]:
 
 
 def segment_count(duration: float) -> int:
-    if duration <= 0:
+    if not math.isfinite(duration) or duration <= 0:
         return 0
-    return math.ceil(duration / SEGMENT_SECONDS)
+    full = int(duration // SEGMENT_SECONDS)
+    remainder = round(duration - full * SEGMENT_SECONDS, 3)
+    if remainder < _MIN_SEGMENT_SECONDS:
+        # Float noise just above a multiple of the grid: no empty segment.
+        return full
+    return full + 1
 
 
 def build_media_playlist(duration: float, rendition: str) -> str:
@@ -73,15 +79,6 @@ def build_master_playlist(info: dict) -> str:
     has_video = info.get("video_codec") is not None
     lines = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-INDEPENDENT-SEGMENTS"]
 
-    if not has_video:
-        if audio:
-            lines.append(
-                f"#EXT-X-STREAM-INF:BANDWIDTH={_AUDIO_ONLY_BANDWIDTH},"
-                f"CODECS={_quote(_AUDIO_CODEC)}"
-            )
-            lines.append(f"audio{audio[0]['index']}.m3u8")
-        return "\n".join(lines) + "\n"
-
     for position, stream in enumerate(audio, start=1):
         attrs = [
             "TYPE=AUDIO",
@@ -97,10 +94,19 @@ def build_master_playlist(info: dict) -> str:
         attrs.append(f"URI={_quote(uri)}")
         lines.append("#EXT-X-MEDIA:" + ",".join(attrs))
 
-    codecs = _VIDEO_CODEC + (f",{_AUDIO_CODEC}" if audio else "")
-    inf = f"#EXT-X-STREAM-INF:BANDWIDTH={_VIDEO_BANDWIDTH},CODECS={_quote(codecs)}"
+    if has_video:
+        codecs = _VIDEO_CODEC + (f",{_AUDIO_CODEC}" if audio else "")
+        bandwidth = _VIDEO_BANDWIDTH
+        playlist = "video.m3u8"
+    elif audio:
+        codecs = _AUDIO_CODEC
+        bandwidth = _AUDIO_ONLY_BANDWIDTH
+        playlist = f"audio{audio[0]['index']}.m3u8"
+    else:
+        return "\n".join(lines) + "\n"
+    inf = f"#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},CODECS={_quote(codecs)}"
     if audio:
         inf += f",AUDIO={_quote(_AUDIO_GROUP)}"
     lines.append(inf)
-    lines.append("video.m3u8")
+    lines.append(playlist)
     return "\n".join(lines) + "\n"

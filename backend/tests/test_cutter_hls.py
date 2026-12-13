@@ -190,10 +190,33 @@ def test_master_playlist_audio_only():
     info = {"video_codec": None, "audio_streams": _streams()}
     text = build_master_playlist(info)
     assert "video" not in text
-    assert "#EXT-X-MEDIA" not in text
-    assert 'CODECS="mp4a.40.2"' in text
-    assert "audio1.m3u8" in text
-    assert "audio2.m3u8" not in text
+    media = [l for l in text.splitlines() if l.startswith("#EXT-X-MEDIA:")]
+    assert len(media) == 2
+    assert "DEFAULT=YES" in media[0] and "DEFAULT=NO" in media[1]
+    inf = [l for l in text.splitlines() if l.startswith("#EXT-X-STREAM-INF:")]
+    assert len(inf) == 1
+    assert 'CODECS="mp4a.40.2"' in inf[0] and 'AUDIO="aud"' in inf[0]
+    assert text.splitlines()[text.splitlines().index(inf[0]) + 1] == "audio1.m3u8"
+
+
+def test_media_playlist_float_noise_has_no_empty_segment():
+    for duration in (8.0004, 12.000000000000002):
+        text = build_media_playlist(duration, "video")
+        extinf = re.findall(r"#EXTINF:([\d.]+),", text)
+        assert "0.000" not in extinf
+        assert extinf[-1] == "4.000"
+    assert segment_count(8.0004) == 2
+
+
+def test_media_playlist_tiny_real_tail():
+    text = build_media_playlist(8.01, "video")
+    assert re.findall(r"#EXTINF:([\d.]+),", text) == ["4.000", "4.000", "0.010"]
+
+
+def test_segment_count_non_finite():
+    assert segment_count(float("nan")) == 0
+    assert segment_count(float("inf")) == 0
+    assert segment_count(-1.0) == 0
 
 
 def test_master_playlist_no_audio():
