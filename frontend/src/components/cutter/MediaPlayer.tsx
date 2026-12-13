@@ -606,7 +606,7 @@ export default function MediaPlayer({
     </div>
   )
 
-  const rootClass = wide ? 'flex h-full min-h-0 flex-col gap-2' : 'flex flex-col gap-2'
+  const rootClass = wide ? 'flex min-h-0 flex-1 flex-col gap-2' : 'flex flex-col gap-2'
 
   // ── Video mode ────────────────────────────────────────────────
   if (isVideo) {

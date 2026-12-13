@@ -27,6 +27,7 @@ import {
 } from '@/lib/api'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useDirectoryAutoRefresh } from '@/hooks/useDirectoryAutoRefresh'
+import { useMediaQuery } from '@/hooks/useMediaQuery'
 import type {
   CutterForm,
   CutterFileInfo,
@@ -75,14 +76,35 @@ interface CutterPanelProps {
 }
 
 const WIDE_LAYOUT_KEY = 'cutter-wide-layout'
+const FILES_COLLAPSED_KEY = 'cutter-wide-files-collapsed'
+/** The three-column layout needs this much room; below it the wide toggle has no effect. */
+const WIDE_QUERY = '(min-width: 1280px)'
+const WIDE_COLUMN_CARD = 'glass-strong flex min-h-0 flex-col overflow-hidden'
+const SECTION_LABEL =
+  'mb-3 text-[0.625rem] font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)]'
+const HLS_NOTE =
+  'Preview is converted on the fly because this file, or its selected audio track, ' +
+  'cannot be played directly in the browser. Playback may take a few seconds to ' +
+  'start, and again after seeking. The cut itself uses the original file.'
 
-function readWideLayout(): boolean {
+function readFlag(key: string): boolean {
   try {
-    return localStorage.getItem(WIDE_LAYOUT_KEY) === 'true'
+    return localStorage.getItem(key) === 'true'
   } catch {
     return false
   }
 }
+
+function writeFlag(key: string, value: boolean) {
+  try {
+    localStorage.setItem(key, String(value))
+  } catch {
+    // storage unavailable: the choice just isn't remembered
+  }
+}
+
+const readWideLayout = () => readFlag(WIDE_LAYOUT_KEY)
+const readFilesCollapsed = () => readFlag(FILES_COLLAPSED_KEY)
 
 export default function CutterPanel({
   onLog,
@@ -165,6 +187,10 @@ export default function CutterPanel({
   // once. A failure is not worth an error banner — the footer just stays quiet.
   const [statusFailed, setStatusFailed] = useState(false)
   const [wide, setWide] = useState(readWideLayout)
+  const [filesCollapsed, setFilesCollapsed] = useState(readFilesCollapsed)
+  const wideViewport = useMediaQuery(WIDE_QUERY)
+  // The stored preference only takes effect where three columns fit.
+  const wideActive = wide && wideViewport
 
   useEffect(() => {
     let cancelled = false
@@ -662,11 +688,12 @@ export default function CutterPanel({
   const toggleWide = () => {
     const next = !wide
     setWide(next)
-    try {
-      localStorage.setItem(WIDE_LAYOUT_KEY, String(next))
-    } catch {
-      // storage unavailable: the choice just isn't remembered
-    }
+    writeFlag(WIDE_LAYOUT_KEY, next)
+  }
+  const toggleFilesCollapsed = () => {
+    const next = !filesCollapsed
+    setFilesCollapsed(next)
+    writeFlag(FILES_COLLAPSED_KEY, next)
   }
   const forceHls = useCallback(() => {
     setForcedHls((prev) => (prev[fileId] ? prev : { ...prev, [fileId]: true }))
@@ -679,11 +706,115 @@ export default function CutterPanel({
     if (index !== defaultAudioStreamIndex && !probe?.can_remux_tracks) forceHls()
   }
 
+  const audioTrackSelect =
+    probe?.audio_streams &&
+    probe.audio_streams.length > 1 &&
+    selectedPreviewAudioStreamIndex != null ? (
+      <AudioTrackSelect
+        streams={probe.audio_streams}
+        value={selectedPreviewAudioStreamIndex}
+        onChange={handlePreviewAudioChange}
+        disabled={locked}
+      />
+    ) : null
+  const trimControls = probe ? (
+    <TrimControls
+      inPoint={form.inPoint}
+      outPoint={form.outPoint}
+      duration={probe.duration}
+      onInPointChange={(t) => update('inPoint', t)}
+      onOutPointChange={(t) => update('outPoint', t)}
+    />
+  ) : null
+  const outputSettings = probe ? (
+    <OutputSettings
+      outputName={form.outputName}
+      streamCopy={form.streamCopy}
+      codec={form.codec}
+      container={form.container}
+      keepQuality={form.keepQuality}
+      audioTracks={form.audioTracks}
+      audioStreams={probe.audio_streams ?? []}
+      isVideo={isVideo}
+      sourceVideoCodec={probe.video_codec ?? null}
+      sourceVideoBitrate={probe.video_bitrate ?? null}
+      onOutputNameChange={(v) => update('outputName', v)}
+      onStreamCopyChange={(v) => {
+        update('streamCopy', v)
+        if (v) update('keepQuality', false)
+      }}
+      onCodecChange={(v) => update('codec', v)}
+      onContainerChange={(v) => update('container', v)}
+      onKeepQualityChange={(v) => update('keepQuality', v)}
+      onAudioTracksChange={(v) => update('audioTracks', v)}
+    />
+  ) : null
+  const cutButton = (
+    <button type="submit" disabled={busy || !hasFile} className="btn-submit btn-emerald">
+      {isCutting ? <span className="spinner-md" /> : 'Cut'}
+    </button>
+  )
+  const logPanel = (
+    <LogPanel
+      log={log}
+      error={error}
+      hasStarted={hasStarted}
+      color="emerald"
+      idleMessage="Ready to cut..."
+    />
+  )
+  const downloads = outputFiles.length > 0 && jobId && (
+    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg)] px-5 py-2.5 backdrop-blur-sm">
+      {outputFiles.map((file) => (
+        <div key={file} className="inline-flex items-center gap-2">
+          <a
+            href={getDownloadUrl(jobId, file)}
+            download
+            className="inline-flex items-center gap-1.5 font-mono text-xs text-emerald-400 underline decoration-emerald-400/30 transition-colors hover:decoration-emerald-400"
+          >
+            &darr; {file}
+          </a>
+          {form.source === 'server' && (
+            <button
+              type="button"
+              onClick={() => {
+                saveToSource(jobId, file)
+                  .then((r) => onLog([...log, `Saved ${r.filename} to source directory`]))
+                  .catch((err) =>
+                    onError(`Save failed: ${err instanceof Error ? err.message : String(err)}`),
+                  )
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-emerald-400/20 bg-emerald-400/5 px-2 py-0.5 text-[0.65rem] text-emerald-400/70 transition-colors hover:border-emerald-400/40 hover:bg-emerald-400/10 hover:text-emerald-400"
+              title="Save to original file directory"
+            >
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" />
+                <polyline points="17 21 17 13 7 13 7 21" />
+                <polyline points="7 3 7 8 15 8" />
+              </svg>
+              Save to Source
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+
   return (
     <PanelLayout
       title="Media Cutter"
       onBack={onBack}
-      maxWidth={wide ? 'none' : '1100px'}
+      maxWidth="1100px"
+      fill={wideActive}
       rightElement={
         <button
           type="button"
@@ -713,319 +844,323 @@ export default function CutterPanel({
         </button>
       }
     >
-      <form onSubmit={handleCut}>
-        {/* Source selector */}
-        <FormSection label="Source">
-          <SegmentedControl
-            options={[
-              { label: 'Server', value: 'server' },
-              { label: 'Upload', value: 'upload' },
-            ]}
-            value={form.source}
-            onChange={handleSourceChange}
-            disabled={locked}
-            color="emerald"
-          />
-        </FormSection>
-
-        {/* ── Server tab ────────────────────────────────────── */}
-        {form.source === 'server' && (
-          <>
-            <FormSection label="Search">
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setPersisted({ search: e.target.value })}
-                placeholder="Filter directories..."
-                className="input-field input-emerald"
-                disabled={locked}
-              />
-            </FormSection>
-
-            <FormSection label="Directory">
-              <DirectorySelect
-                directories={directories}
-                value={form.directory}
-                base={form.base}
-                onChange={handleDirectoryChange}
-                onRefresh={() => void handleRefresh()}
-                isLoading={isLoadingDirs}
+      <form
+        onSubmit={handleCut}
+        className={wideActive ? 'grid h-full min-h-0 gap-3' : undefined}
+        style={
+          wideActive
+            ? {
+                gridTemplateColumns: `${
+                  filesCollapsed ? '40px' : 'minmax(260px, min(18vw, 340px))'
+                } minmax(0, 1fr) minmax(300px, min(20vw, 380px))`,
+                gridTemplateRows: 'minmax(0, 1fr)',
+              }
+            : undefined
+        }
+      >
+        {/* Columns are always rendered; outside wide mode they are display:contents,
+            so the page reads top to bottom as before and nothing remounts on toggle. */}
+        <div
+          data-testid="cutter-col-files"
+          className={
+            wideActive
+              ? `${WIDE_COLUMN_CARD} ${filesCollapsed ? 'items-center p-1' : 'p-4'}`
+              : 'contents'
+          }
+        >
+          {wideActive && (
+            <button
+              type="button"
+              onClick={toggleFilesCollapsed}
+              aria-label={filesCollapsed ? 'Show files' : 'Hide files'}
+              title={filesCollapsed ? 'Show files' : 'Hide files'}
+              className={`flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--glass-border)] bg-[var(--bg-glass)] text-[var(--text-secondary)] transition-colors hover:border-[var(--glass-border-hover)] hover:text-[var(--text-primary)] ${
+                filesCollapsed ? '' : 'mb-2 self-end'
+              }`}
+            >
+              {filesCollapsed ? '\u203A' : '\u2039'}
+            </button>
+          )}
+          <div
+            className={
+              wideActive ? (filesCollapsed ? 'hidden' : 'flex min-h-0 flex-1 flex-col') : 'contents'
+            }
+          >
+            {/* Source selector */}
+            <FormSection label="Source">
+              <SegmentedControl
+                options={[
+                  { label: 'Server', value: 'server' },
+                  { label: 'Upload', value: 'upload' },
+                ]}
+                value={form.source}
+                onChange={handleSourceChange}
                 disabled={locked}
                 color="emerald"
-                showBaseLabel={showBaseLabel}
               />
             </FormSection>
 
-            {/* File list */}
-            {form.directory && (
-              <FormSection label="Files">
-                <div className="max-h-[260px] overflow-y-auto rounded-[10px] border border-[var(--border)] bg-[var(--bg-input)] p-[0.4rem]">
-                  {isLoadingFiles ? (
-                    <div className="py-4 text-center text-[0.8rem] text-[var(--text-tertiary)]">
-                      Loading files...
-                    </div>
-                  ) : files.length === 0 ? (
-                    <div className="py-4 text-center text-[0.8rem] text-[var(--text-tertiary)]">
-                      No media files found
-                    </div>
-                  ) : (
-                    files.map((file) => {
-                      const isSelected = form.filename === file.name
-                      return (
-                        <button
-                          key={file.name}
-                          type="button"
-                          onClick={() => handleFileSelect(file)}
-                          disabled={locked}
-                          className={`flex w-full cursor-pointer items-center gap-[0.6rem] rounded-lg border-none bg-transparent px-3 py-[0.5rem] text-left font-[Geist,sans-serif] transition-colors duration-150 hover:bg-[rgba(255,255,255,0.025)] ${
-                            isSelected
-                              ? 'bg-[rgba(52,211,153,0.08)] text-[var(--accent-4)]'
-                              : 'text-[var(--text-primary)]'
-                          } ${locked ? 'cursor-not-allowed opacity-50' : ''}`}
-                        >
-                          <span className="min-w-0 flex-1 truncate text-[0.8rem]">{file.name}</span>
-                          <span className="shrink-0 text-[0.68rem] text-[var(--text-tertiary)]">
-                            {formatFileSize(file.size)}
-                          </span>
-                          <span className="shrink-0 rounded-[5px] bg-[rgba(52,211,153,0.1)] px-[0.4rem] py-[0.12rem] text-[0.56rem] font-semibold uppercase tracking-[0.04em] text-[var(--accent-4)]">
-                            {file.extension}
-                          </span>
-                        </button>
-                      )
-                    })
-                  )}
-                </div>
-              </FormSection>
-            )}
-          </>
-        )}
-
-        {/* ── Upload tab ────────────────────────────────────── */}
-        {form.source === 'upload' && (
-          <FormSection label="Upload File">
-            {uploadProgress >= 0 ? (
-              <div className="rounded-[10px] border border-[var(--border)] bg-[var(--bg-input)] p-6">
-                <div className="mb-2 text-center text-[0.8rem] text-[var(--text-secondary)]">
-                  Uploading... {uploadProgress}%
-                </div>
-                <div className="h-2 overflow-hidden rounded-full bg-[rgba(255,255,255,0.05)]">
-                  <div
-                    className="h-full rounded-full bg-[var(--accent-4)] transition-all duration-300"
-                    style={{ width: `${uploadProgress}%` }}
-                  />
-                </div>
-              </div>
-            ) : (
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault()
-                  setIsDragOver(true)
-                }}
-                onDragLeave={() => setIsDragOver(false)}
-                onDrop={handleDrop}
-                onClick={() => fileInputRef.current?.click()}
-                className={`flex cursor-pointer flex-col items-center justify-center gap-3 rounded-[10px] border-2 border-dashed py-12 transition-all duration-200 ${
-                  isDragOver
-                    ? 'border-[var(--accent-4)] bg-[rgba(52,211,153,0.06)]'
-                    : 'border-[var(--border)] bg-[var(--bg-input)] hover:border-[var(--glass-border-hover)] hover:bg-[rgba(255,255,255,0.015)]'
-                }`}
-              >
-                <span className="text-[1.5rem] text-[var(--text-tertiary)]">
-                  {isDragOver ? '\u2B07' : '\uD83D\uDCC1'}
-                </span>
-                <span className="text-[0.85rem] text-[var(--text-secondary)]">
-                  {isDragOver ? 'Drop file here' : 'Drag & drop a file, or click to browse'}
-                </span>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="audio/*,video/*"
-                  onChange={handleFileInputChange}
-                  className="hidden"
-                />
-              </div>
-            )}
-            {/* Show selected filename after upload */}
-            {form.filename && probe && uploadProgress < 0 && (
-              <div className="mt-3 flex items-center gap-2 rounded-lg bg-[rgba(52,211,153,0.08)] px-3 py-2">
-                <span className="text-[0.8rem] text-[var(--accent-4)]">{form.filename}</span>
-              </div>
-            )}
-          </FormSection>
-        )}
-
-        {/* ── Loading skeleton ─────────────────────────────── */}
-        {isLoadingFile && !probe && (
-          <FormSection label="Preview">
-            <div className="flex items-center justify-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-input)] py-16">
-              <span className="spinner-md" />
-              <span className="text-[0.85rem] text-[var(--text-tertiary)]">Loading file...</span>
-            </div>
-          </FormSection>
-        )}
-
-        {/* ── Player section (shown after file is loaded) ─── */}
-        {hasFile && (
-          <>
-            {useHls && (
-              <div className="mb-3 rounded-xl border border-amber-400/30 bg-amber-400/8 px-4 py-3 text-[0.78rem] text-amber-200">
-                <p>
-                  Preview is converted on the fly because this file, or its selected audio track,
-                  cannot be played directly in the browser. Playback may take a few seconds to
-                  start, and again after seeking. The cut itself uses the original file.
-                </p>
-              </div>
-            )}
-
-            <FormSection label="Preview">
-              <MediaPlayer
-                source={playerSource}
-                mediaKey={fileId}
-                hlsAudioStreamIndex={hlsAudioPosition}
-                onDirectPlaybackFailed={handleDirectPlaybackFailed}
-                isVideo={isVideo}
-                peaks={peaks}
-                duration={probe.duration}
-                sourceAspectRatio={probe.display_aspect_ratio}
-                videoWidth={probe.width}
-                videoHeight={probe.height}
-                inPoint={form.inPoint}
-                outPoint={form.outPoint}
-                onInPointChange={(t) => update('inPoint', t)}
-                onOutPointChange={(t) => update('outPoint', t)}
-                thumbnailUrl={thumbnailUrl || undefined}
-                wide={wide}
-              />
-            </FormSection>
-
-            {probe.audio_streams &&
-              probe.audio_streams.length > 1 &&
-              selectedPreviewAudioStreamIndex != null && (
-                <FormSection label="Preview Audio Track">
-                  <AudioTrackSelect
-                    streams={probe.audio_streams}
-                    value={selectedPreviewAudioStreamIndex}
-                    onChange={handlePreviewAudioChange}
+            {/* ── Server tab ────────────────────────────────────── */}
+            {form.source === 'server' && (
+              <>
+                <FormSection label="Search">
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setPersisted({ search: e.target.value })}
+                    placeholder="Filter directories..."
+                    className="input-field input-emerald"
                     disabled={locked}
                   />
                 </FormSection>
+
+                <FormSection label="Directory">
+                  <DirectorySelect
+                    directories={directories}
+                    value={form.directory}
+                    base={form.base}
+                    onChange={handleDirectoryChange}
+                    onRefresh={() => void handleRefresh()}
+                    isLoading={isLoadingDirs}
+                    disabled={locked}
+                    color="emerald"
+                    showBaseLabel={showBaseLabel}
+                  />
+                </FormSection>
+
+                {/* File list */}
+                {form.directory && (
+                  <FormSection
+                    label="Files"
+                    className={wideActive ? 'flex min-h-0 flex-1 flex-col' : undefined}
+                  >
+                    <div
+                      className={`${
+                        wideActive ? 'min-h-[120px] flex-1' : 'max-h-[260px]'
+                      } overflow-y-auto rounded-[10px] border border-[var(--border)] bg-[var(--bg-input)] p-[0.4rem]`}
+                    >
+                      {isLoadingFiles ? (
+                        <div className="py-4 text-center text-[0.8rem] text-[var(--text-tertiary)]">
+                          Loading files...
+                        </div>
+                      ) : files.length === 0 ? (
+                        <div className="py-4 text-center text-[0.8rem] text-[var(--text-tertiary)]">
+                          No media files found
+                        </div>
+                      ) : (
+                        files.map((file) => {
+                          const isSelected = form.filename === file.name
+                          return (
+                            <button
+                              key={file.name}
+                              type="button"
+                              onClick={() => handleFileSelect(file)}
+                              disabled={locked}
+                              className={`flex w-full cursor-pointer items-center gap-[0.6rem] rounded-lg border-none bg-transparent px-3 py-[0.5rem] text-left font-[Geist,sans-serif] transition-colors duration-150 hover:bg-[rgba(255,255,255,0.025)] ${
+                                isSelected
+                                  ? 'bg-[rgba(52,211,153,0.08)] text-[var(--accent-4)]'
+                                  : 'text-[var(--text-primary)]'
+                              } ${locked ? 'cursor-not-allowed opacity-50' : ''}`}
+                            >
+                              <span className="min-w-0 flex-1 truncate text-[0.8rem]">
+                                {file.name}
+                              </span>
+                              <span className="shrink-0 text-[0.68rem] text-[var(--text-tertiary)]">
+                                {formatFileSize(file.size)}
+                              </span>
+                              <span className="shrink-0 rounded-[5px] bg-[rgba(52,211,153,0.1)] px-[0.4rem] py-[0.12rem] text-[0.56rem] font-semibold uppercase tracking-[0.04em] text-[var(--accent-4)]">
+                                {file.extension}
+                              </span>
+                            </button>
+                          )
+                        })
+                      )}
+                    </div>
+                  </FormSection>
+                )}
+              </>
+            )}
+
+            {/* ── Upload tab ────────────────────────────────────── */}
+            {form.source === 'upload' && (
+              <FormSection label="Upload File">
+                {uploadProgress >= 0 ? (
+                  <div className="rounded-[10px] border border-[var(--border)] bg-[var(--bg-input)] p-6">
+                    <div className="mb-2 text-center text-[0.8rem] text-[var(--text-secondary)]">
+                      Uploading... {uploadProgress}%
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-[rgba(255,255,255,0.05)]">
+                      <div
+                        className="h-full rounded-full bg-[var(--accent-4)] transition-all duration-300"
+                        style={{ width: `${uploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      setIsDragOver(true)
+                    }}
+                    onDragLeave={() => setIsDragOver(false)}
+                    onDrop={handleDrop}
+                    onClick={() => fileInputRef.current?.click()}
+                    className={`flex cursor-pointer flex-col items-center justify-center gap-3 rounded-[10px] border-2 border-dashed ${wideActive ? 'py-6' : 'py-12'} transition-all duration-200 ${
+                      isDragOver
+                        ? 'border-[var(--accent-4)] bg-[rgba(52,211,153,0.06)]'
+                        : 'border-[var(--border)] bg-[var(--bg-input)] hover:border-[var(--glass-border-hover)] hover:bg-[rgba(255,255,255,0.015)]'
+                    }`}
+                  >
+                    <span className="text-[1.5rem] text-[var(--text-tertiary)]">
+                      {isDragOver ? '\u2B07' : '\uD83D\uDCC1'}
+                    </span>
+                    <span className="text-[0.85rem] text-[var(--text-secondary)]">
+                      {isDragOver ? 'Drop file here' : 'Drag & drop a file, or click to browse'}
+                    </span>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="audio/*,video/*"
+                      onChange={handleFileInputChange}
+                      className="hidden"
+                    />
+                  </div>
+                )}
+                {/* Show selected filename after upload */}
+                {form.filename && probe && uploadProgress < 0 && (
+                  <div className="mt-3 flex items-center gap-2 rounded-lg bg-[rgba(52,211,153,0.08)] px-3 py-2">
+                    <span className="text-[0.8rem] text-[var(--accent-4)]">{form.filename}</span>
+                  </div>
+                )}
+              </FormSection>
+            )}
+          </div>
+        </div>
+
+        <div
+          data-testid="cutter-col-player"
+          className={wideActive ? `${WIDE_COLUMN_CARD} p-4` : 'contents'}
+        >
+          {/* ── Loading skeleton ─────────────────────────────── */}
+          {isLoadingFile && !probe && (
+            <FormSection label="Preview">
+              <div className="flex items-center justify-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-input)] py-16">
+                <span className="spinner-md" />
+                <span className="text-[0.85rem] text-[var(--text-tertiary)]">Loading file...</span>
+              </div>
+            </FormSection>
+          )}
+
+          {wideActive && !hasFile && !isLoadingFile && (
+            <div className="flex flex-1 items-center justify-center text-[0.85rem] text-[var(--text-tertiary)]">
+              Pick a file on the left
+            </div>
+          )}
+
+          {/* ── Player section (shown after file is loaded) ─── */}
+          {hasFile && (
+            <>
+              {useHls && !wideActive && (
+                <div className="mb-3 rounded-xl border border-amber-400/30 bg-amber-400/8 px-4 py-3 text-[0.78rem] text-amber-200">
+                  <p>{HLS_NOTE}</p>
+                </div>
               )}
 
-            <FormSection label="Trim">
-              <TrimControls
-                inPoint={form.inPoint}
-                outPoint={form.outPoint}
-                duration={probe.duration}
-                onInPointChange={(t) => update('inPoint', t)}
-                onOutPointChange={(t) => update('outPoint', t)}
-              />
-            </FormSection>
+              <FormSection
+                label="Preview"
+                className={wideActive ? 'flex min-h-0 flex-1 flex-col' : undefined}
+              >
+                <MediaPlayer
+                  source={playerSource}
+                  mediaKey={fileId}
+                  hlsAudioStreamIndex={hlsAudioPosition}
+                  onDirectPlaybackFailed={handleDirectPlaybackFailed}
+                  isVideo={isVideo}
+                  peaks={peaks}
+                  duration={probe.duration}
+                  sourceAspectRatio={probe.display_aspect_ratio}
+                  videoWidth={probe.width}
+                  videoHeight={probe.height}
+                  inPoint={form.inPoint}
+                  outPoint={form.outPoint}
+                  onInPointChange={(t) => update('inPoint', t)}
+                  onOutPointChange={(t) => update('outPoint', t)}
+                  thumbnailUrl={thumbnailUrl || undefined}
+                  wide={wideActive}
+                  controlsExtra={wideActive ? audioTrackSelect : undefined}
+                  footer={wideActive ? <div className="pt-1">{trimControls}</div> : undefined}
+                  previewBadge={wideActive && useHls ? HLS_NOTE : undefined}
+                />
+              </FormSection>
 
-            <OutputSettings
-              outputName={form.outputName}
-              streamCopy={form.streamCopy}
-              codec={form.codec}
-              container={form.container}
-              keepQuality={form.keepQuality}
-              audioTracks={form.audioTracks}
-              audioStreams={probe.audio_streams ?? []}
-              isVideo={isVideo}
-              sourceVideoCodec={probe.video_codec ?? null}
-              sourceVideoBitrate={probe.video_bitrate ?? null}
-              onOutputNameChange={(v) => update('outputName', v)}
-              onStreamCopyChange={(v) => {
-                update('streamCopy', v)
-                if (v) update('keepQuality', false)
-              }}
-              onCodecChange={(v) => update('codec', v)}
-              onContainerChange={(v) => update('container', v)}
-              onKeepQualityChange={(v) => update('keepQuality', v)}
-              onAudioTracksChange={(v) => update('audioTracks', v)}
-            />
+              {!wideActive && audioTrackSelect && (
+                <FormSection label="Preview Audio Track">{audioTrackSelect}</FormSection>
+              )}
 
-            <button type="submit" disabled={busy || !hasFile} className="btn-submit btn-emerald">
-              {isCutting ? <span className="spinner-md" /> : 'Cut'}
-            </button>
-          </>
-        )}
-
-        <LogPanel
-          log={log}
-          error={error}
-          hasStarted={hasStarted}
-          color="emerald"
-          idleMessage="Ready to cut..."
-        />
-
-        {/* Download links below log */}
-        {outputFiles.length > 0 && jobId && (
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg)] px-5 py-2.5 backdrop-blur-sm">
-            {outputFiles.map((file) => (
-              <div key={file} className="inline-flex items-center gap-2">
-                <a
-                  href={getDownloadUrl(jobId, file)}
-                  download
-                  className="inline-flex items-center gap-1.5 font-mono text-xs text-emerald-400 underline decoration-emerald-400/30 transition-colors hover:decoration-emerald-400"
-                >
-                  &darr; {file}
-                </a>
-                {form.source === 'server' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      saveToSource(jobId, file)
-                        .then((r) => onLog([...log, `Saved ${r.filename} to source directory`]))
-                        .catch((err) =>
-                          onError(
-                            `Save failed: ${err instanceof Error ? err.message : String(err)}`,
-                          ),
-                        )
-                    }}
-                    className="inline-flex items-center gap-1 rounded-md border border-emerald-400/20 bg-emerald-400/5 px-2 py-0.5 text-[0.65rem] text-emerald-400/70 transition-colors hover:border-emerald-400/40 hover:bg-emerald-400/10 hover:text-emerald-400"
-                    title="Save to original file directory"
-                  >
-                    <svg
-                      width="12"
-                      height="12"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" />
-                      <polyline points="17 21 17 13 7 13 7 21" />
-                      <polyline points="7 3 7 8 15 8" />
-                    </svg>
-                    Save to Source
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </form>
-      <JobManager
-        activeJobId={jobId}
-        onLog={(msg) => onLog([...log, msg])}
-        onOpenJob={handleOpenJob}
-        showBaseLabel={showBaseLabel}
-      />
-
-      <div className="mt-6 flex items-center justify-center">
-        <div className="inline-flex items-center gap-3 rounded-full border border-white/6 bg-white/[0.03] px-5 py-2 text-[0.72rem] text-[var(--text-tertiary)]">
-          <span>ffmpeg {ffmpegVersionLabel(status, statusFailed)}</span>
-          {status?.ffmpeg_available && status.ffmpeg_build && (
-            <>
-              <span className="text-white/10">·</span>
-              <span>
-                {status.ffmpeg_build === 'jellyfin' ? 'Jellyfin build' : 'Standard build'}
-              </span>
+              {!wideActive && <FormSection label="Trim">{trimControls}</FormSection>}
             </>
           )}
         </div>
-      </div>
+
+        <div
+          data-testid="cutter-col-export"
+          className={wideActive ? `${WIDE_COLUMN_CARD} gap-3 p-4` : 'contents'}
+        >
+          {wideActive ? (
+            <>
+              <div className={`${SECTION_LABEL} mb-0 shrink-0`}>Export</div>
+              <div className="min-h-0 overflow-y-auto">{hasFile && outputSettings}</div>
+              <div className="shrink-0">
+                {hasFile && cutButton}
+                {downloads}
+              </div>
+              <LogPanel
+                fill
+                log={log}
+                error={error}
+                hasStarted={hasStarted}
+                color="emerald"
+                idleMessage="Ready to cut..."
+              />
+            </>
+          ) : (
+            <>
+              {hasFile && (
+                <>
+                  {outputSettings}
+                  {cutButton}
+                </>
+              )}
+              {logPanel}
+              {downloads}
+            </>
+          )}
+        </div>
+      </form>
+      {!wideActive && (
+        <>
+          <JobManager
+            activeJobId={jobId}
+            onLog={(msg) => onLog([...log, msg])}
+            onOpenJob={handleOpenJob}
+            showBaseLabel={showBaseLabel}
+          />
+
+          <div className="mt-6 flex items-center justify-center">
+            <div className="inline-flex items-center gap-3 rounded-full border border-white/6 bg-white/[0.03] px-5 py-2 text-[0.72rem] text-[var(--text-tertiary)]">
+              <span>ffmpeg {ffmpegVersionLabel(status, statusFailed)}</span>
+              {status?.ffmpeg_available && status.ffmpeg_build && (
+                <>
+                  <span className="text-white/10">·</span>
+                  <span>
+                    {status.ffmpeg_build === 'jellyfin' ? 'Jellyfin build' : 'Standard build'}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </PanelLayout>
   )
 }
