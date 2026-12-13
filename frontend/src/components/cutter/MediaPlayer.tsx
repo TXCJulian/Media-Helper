@@ -22,6 +22,8 @@ interface MediaPlayerProps {
   onInPointChange: (time: number) => void
   onOutPointChange: (time: number) => void
   thumbnailUrl?: string
+  /** Wide layout: cap the video height so the controls stay in view. */
+  wide?: boolean
 }
 
 // After a seek the backend may answer a segment request with 503 + Retry-After
@@ -103,6 +105,7 @@ export default function MediaPlayer({
   onInPointChange,
   onOutPointChange,
   thumbnailUrl,
+  wide = false,
 }: MediaPlayerProps) {
   const END_TOLERANCE_SECONDS = 0.05
   // Audio-only sources also play in a (hidden) <video>: hls.js needs a video element.
@@ -523,12 +526,16 @@ export default function MediaPlayer({
         {/* Hardware-decoded frames are padded to 16-row blocks; at fractional
             heights Chrome can blend those garbage rows into the bottom line.
             The video hangs 3px below this clipping wrapper to hide it. */}
-        <div className="relative overflow-hidden rounded-xl">
+        <div className="relative flex justify-center overflow-hidden rounded-xl bg-black">
           <video
             ref={mediaRef}
             src={source.kind === 'direct' ? source.url : undefined}
             className="-mb-[3px] w-full cursor-pointer rounded-xl bg-black"
-            style={{ aspectRatio: videoAspectRatio }}
+            style={{
+              aspectRatio: videoAspectRatio,
+              // Wide: the box is height-capped; object-fit keeps the picture's ratio, centred.
+              ...(wide ? { maxHeight: '70vh', objectFit: 'contain' as const } : {}),
+            }}
             onClick={togglePlay}
             onPause={handlePause}
             onTimeUpdate={handleTimeUpdate}

@@ -74,6 +74,16 @@ interface CutterPanelProps {
   showBaseLabel?: boolean
 }
 
+const WIDE_LAYOUT_KEY = 'cutter-wide-layout'
+
+function readWideLayout(): boolean {
+  try {
+    return localStorage.getItem(WIDE_LAYOUT_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
 export default function CutterPanel({
   onLog,
   onError,
@@ -153,6 +163,7 @@ export default function CutterPanel({
   // The ffmpeg build is fixed for the server's lifetime, so this is fetched
   // once. A failure is not worth an error banner — the footer just stays quiet.
   const [statusFailed, setStatusFailed] = useState(false)
+  const [wide, setWide] = useState(readWideLayout)
 
   useEffect(() => {
     let cancelled = false
@@ -647,12 +658,53 @@ export default function CutterPanel({
   const playerSource: PlayerSource = useHls
     ? { kind: 'hls', url: getHlsMasterUrl(fileId) }
     : { kind: 'direct', url: getStreamUrl(fileId, directAudioIndex) }
+  const toggleWide = () => {
+    const next = !wide
+    setWide(next)
+    try {
+      localStorage.setItem(WIDE_LAYOUT_KEY, String(next))
+    } catch {
+      // storage unavailable: the choice just isn't remembered
+    }
+  }
   const handleDirectPlaybackFailed = useCallback(() => {
     setDirectFailed((prev) => (prev[fileId] ? prev : { ...prev, [fileId]: true }))
   }, [fileId])
 
   return (
-    <PanelLayout title="Media Cutter" onBack={onBack} maxWidth="1100px">
+    <PanelLayout
+      title="Media Cutter"
+      onBack={onBack}
+      maxWidth={wide ? 'none' : '1100px'}
+      rightElement={
+        <button
+          type="button"
+          aria-pressed={wide}
+          aria-label="Wide layout"
+          title="Wide layout"
+          onClick={toggleWide}
+          className={`ml-auto flex h-[38px] w-[38px] cursor-pointer items-center justify-center rounded-[10px] border backdrop-blur-[16px] transition-all duration-200 ${
+            wide
+              ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-300'
+              : 'border-[var(--glass-border)] bg-[var(--bg-glass)] text-[var(--text-secondary)] hover:border-[var(--glass-border-hover)] hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4" />
+          </svg>
+        </button>
+      }
+    >
       <form onSubmit={handleCut}>
         {/* Source selector */}
         <FormSection label="Source">
@@ -833,6 +885,7 @@ export default function CutterPanel({
                 onInPointChange={(t) => update('inPoint', t)}
                 onOutPointChange={(t) => update('outPoint', t)}
                 thumbnailUrl={thumbnailUrl || undefined}
+                wide={wide}
               />
             </FormSection>
 
