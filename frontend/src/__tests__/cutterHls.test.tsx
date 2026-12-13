@@ -9,6 +9,7 @@ const player = vi.hoisted(() => ({
     source: { kind: string; url: string }
     hlsAudioStreamIndex: number | null
     onDirectPlaybackFailed: () => void
+    mediaKey?: string
   }>,
 }))
 
@@ -48,6 +49,7 @@ function probe(overrides: Partial<ProbeResult> = {}): ProbeResult {
     sample_rate: 48000,
     needs_transcoding: false,
     needs_hls: false,
+    can_remux_tracks: true,
     audio_streams: [
       {
         index: 1,
@@ -135,6 +137,9 @@ function Harness() {
 }
 
 const probes: Record<string, ProbeResult> = {}
+
+// jsdom has no scrollIntoView; the audio track dropdown scrolls its focus.
+Element.prototype.scrollIntoView = () => undefined
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -227,5 +232,77 @@ describe('CutterPanel HLS source selection', () => {
     await openFile('a.mkv')
     expect(screen.getByTestId('player').dataset.url).toBe('/cutter/stream/fid-a.mkv')
     expect(lastProps().hlsAudioStreamIndex).toBeNull()
+  })
+
+  it('passes the file id as the media key, so a source switch keeps the position', async () => {
+    probes['a.mkv'] = probe()
+    render(<Harness />)
+    await openFile('a.mkv')
+    expect(lastProps().mediaKey).toBe('fid-a.mkv')
+  })
+})
+
+async function pickTrack(label: RegExp) {
+  fireEvent.click(screen.getByRole('button', { name: /Track 1:/ }))
+  fireEvent.click(screen.getByRole('option', { name: label }))
+}
+
+describe('CutterPanel non-default audio track (I1)', () => {
+  it('switches a file the remux cannot serve to HLS and selects the track there', async () => {
+    probes['a.mkv'] = probe({ can_remux_tracks: false })
+    render(<Harness />)
+    await openFile('a.mkv')
+    expect(screen.getByTestId('player').dataset.kind).toBe('direct')
+
+    await pickTrack(/Track 2:/)
+    await waitFor(() => expect(screen.getByTestId('player').dataset.kind).toBe('hls'))
+    expect(screen.getByTestId('player').dataset.url).toBe('/cutter/hls/fid-a.mkv/master.m3u8')
+    expect(lastProps().hlsAudioStreamIndex).toBe(1)
+    expect(lastProps().mediaKey).toBe('fid-a.mkv')
+  })
+
+  it('stays on HLS when the default track is picked again', async () => {
+    probes['a.mkv'] = probe({ can_remux_tracks: false })
+    render(<Harness />)
+    await openFile('a.mkv')
+    await pickTrack(/Track 2:/)
+    await waitFor(() => expect(screen.getByTestId('player').dataset.kind).toBe('hls'))
+    fireEvent.click(screen.getByRole('button', { name: /Track 2:/ }))
+    fireEvent.click(screen.getByRole('option', { name: /Track 1:/ }))
+    await waitFor(() => expect(lastProps().hlsAudioStreamIndex).toBe(0))
+    expect(screen.getByTestId('player').dataset.kind).toBe('hls')
+  })
+
+  it('treats a probe without the flag as not remuxable', async () => {
+    const p = probe()
+    delete (p as Partial<ProbeResult>).can_remux_tracks
+    probes['a.mkv'] = p
+    render(<Harness />)
+    await openFile('a.mkv')
+    await pickTrack(/Track 2:/)
+    await waitFor(() => expect(screen.getByTestId('player').dataset.kind).toBe('hls'))
+  })
+
+  it('keeps the remux path for a file the remux can serve', async () => {
+    probes['a.mkv'] = probe({ can_remux_tracks: true })
+    render(<Harness />)
+    await openFile('a.mkv')
+    await pickTrack(/Track 2:/)
+    await waitFor(() =>
+      expect(screen.getByTestId('player').dataset.url).toBe('/cutter/stream/fid-a.mkv?audio_stream=2'),
+    )
+    expect(screen.getByTestId('player').dataset.kind).toBe('direct')
+  })
+
+  it('resets to direct playback for the next file', async () => {
+    probes['a.mkv'] = probe({ can_remux_tracks: false })
+    probes['b.mkv'] = probe({ can_remux_tracks: false })
+    render(<Harness />)
+    await openFile('a.mkv')
+    await pickTrack(/Track 2:/)
+    await waitFor(() => expect(screen.getByTestId('player').dataset.kind).toBe('hls'))
+    fireEvent.click(screen.getByText('b.mkv'))
+    await waitFor(() => expect(screen.getByTestId('player').dataset.url).toContain('fid-b.mkv'))
+    expect(screen.getByTestId('player').dataset.kind).toBe('direct')
   })
 })

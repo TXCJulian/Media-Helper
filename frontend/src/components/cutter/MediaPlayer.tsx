@@ -7,6 +7,12 @@ export type PlayerSource = { kind: 'direct'; url: string } | { kind: 'hls'; url:
 
 interface MediaPlayerProps {
   source: PlayerSource
+  /**
+   * Identifies the file behind `source`. When the source changes but the key
+   * stays (a remux reload for an audio track, a switch to HLS), playback
+   * resumes at the current position instead of 0.
+   */
+  mediaKey?: string
   /** Position of the selected audio track in the HLS master (= position in probe.audio_streams). */
   hlsAudioStreamIndex: number | null
   /** Called when a direct source errors before playback started; the parent switches to HLS. */
@@ -92,6 +98,7 @@ function getFriendlyMediaError(technical: string, code: number): string {
 
 export default function MediaPlayer({
   source,
+  mediaKey,
   hlsAudioStreamIndex,
   onDirectPlaybackFailed,
   isVideo,
@@ -119,6 +126,11 @@ export default function MediaPlayer({
   const inPointRef = useRef(inPoint)
   const outPointRef = useRef(outPoint)
   const [currentTime, setCurrentTime] = useState(0)
+  // Position as of the render that changed the source: the element itself is
+  // already reset to 0 by then (React sets the new src before effects run).
+  const positionRef = useRef(0)
+  positionRef.current = currentTime
+  const mediaKeyRef = useRef<string | undefined>(undefined)
   const [isPlaying, setIsPlaying] = useState(false)
   const [volume, setVolume] = useState(() => {
     const saved = localStorage.getItem('cutter-volume')
@@ -233,6 +245,9 @@ export default function MediaPlayer({
     setMediaError('')
     setLoadedAspectRatio(null)
     playbackStartedRef.current = false
+    const sameMedia = mediaKey !== undefined && mediaKeyRef.current === mediaKey
+    mediaKeyRef.current = mediaKey
+    const resumeAt = sameMedia ? positionRef.current : 0
     const el = mediaRef.current
     if (el) {
       el.pause()
@@ -242,14 +257,16 @@ export default function MediaPlayer({
     if (source.kind === 'direct') {
       if (el) {
         el.load()
-        setCurrentTime(0)
+        // Before metadata this sets the default playback start position.
+        if (resumeAt > 0) el.currentTime = resumeAt
+        setCurrentTime(resumeAt)
       }
       return
     }
     if (!el) return
-    setCurrentTime(0)
+    setCurrentTime(resumeAt)
     if (Hls.isSupported()) {
-      const hls = new Hls(HLS_CONFIG)
+      const hls = new Hls(resumeAt > 0 ? { ...HLS_CONFIG, startPosition: resumeAt } : HLS_CONFIG)
       hlsRef.current = hls
       let recovered = false
       hls.on(Hls.Events.ERROR, (_event, data) => {
@@ -279,13 +296,14 @@ export default function MediaPlayer({
     if (el.canPlayType('application/vnd.apple.mpegurl')) {
       el.src = source.url
       el.load()
+      if (resumeAt > 0) el.currentTime = resumeAt
       return () => {
         el.removeAttribute('src')
         el.load()
       }
     }
     setMediaError('This browser cannot play the converted preview (no HLS support).')
-  }, [source.kind, source.url, stopLoop])
+  }, [source.kind, source.url, mediaKey, stopLoop])
 
   // Switch the HLS audio rendition; renditions follow probe.audio_streams order.
   useEffect(() => {

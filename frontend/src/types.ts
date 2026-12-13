@@ -119,6 +119,8 @@ export interface ProbeResult {
   sample_rate: number
   needs_transcoding: boolean
   needs_hls: boolean
+  /** /cutter/stream can remux a non-default audio track; otherwise the player uses HLS for it. */
+  can_remux_tracks?: boolean
   audio_streams: AudioStreamInfo[]
 }
 

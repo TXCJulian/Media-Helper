@@ -155,9 +155,10 @@ export default function CutterPanel({
   const [isCutting, setIsCutting] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(-1)
   const [isDragOver, setIsDragOver] = useState(false)
-  // Files whose direct playback failed in the browser; they use HLS instead.
+  // Files switched to HLS: direct playback failed in the browser, or a
+  // non-default audio track was picked that /cutter/stream cannot remux.
   // Frontend state only: cleared whenever another file is opened.
-  const [directFailed, setDirectFailed] = useState<Record<string, boolean>>({})
+  const [forcedHls, setForcedHls] = useState<Record<string, boolean>>({})
   const [previewAudioStreamIndex, setPreviewAudioStreamIndex] = useState<number | null>(null)
   const [status, setStatus] = useState<CutterStatus | null>(null)
   // The ffmpeg build is fixed for the server's lifetime, so this is fetched
@@ -329,13 +330,13 @@ export default function CutterPanel({
         setPersisted((prev) => ({
           form: { ...prev.form, ...probePatch },
         }))
-        setDirectFailed({})
+        setForcedHls({})
         setPreviewAudioStreamIndex(null)
         return probeData
       } catch (err) {
         onError(`Error loading file: ${err instanceof Error ? err.message : String(err)}`)
         setSource({ isLoadingFile: false })
-        setDirectFailed({})
+        setForcedHls({})
         setPreviewAudioStreamIndex(null)
         return null
       }
@@ -379,7 +380,7 @@ export default function CutterPanel({
       jobId: '',
       outputFiles: [],
     })
-    setDirectFailed({})
+    setForcedHls({})
     setPreviewAudioStreamIndex(null)
     // Reset prevDir so the files effect fires
     prevDir.current = ''
@@ -432,7 +433,7 @@ export default function CutterPanel({
         uploadState:
           source === 'upload' ? { ...prev.uploadState, ...sourceStatePatch } : prev.uploadState,
       }))
-      setDirectFailed({})
+      setForcedHls({})
       setPreviewAudioStreamIndex(null)
       const probeResult = await loadFileData(filePath, source, job.job_id, jobBase)
       if (!probeResult) return
@@ -507,7 +508,7 @@ export default function CutterPanel({
             ...buildProbeSelectionPatch(result.filename, probeData.duration, probeData),
           },
         }))
-        setDirectFailed({})
+        setForcedHls({})
         setPreviewAudioStreamIndex(null)
 
         // Generate waveform lazily after UI is ready so uploads feel instant.
@@ -644,7 +645,7 @@ export default function CutterPanel({
     }
     return defaultAudioStreamIndex
   })()
-  const useHls = !!probe?.needs_hls || !!directFailed[fileId]
+  const useHls = !!probe?.needs_hls || !!forcedHls[fileId]
   // hls.js lists the audio renditions in probe.audio_streams order.
   const hlsAudioPosition = (() => {
     if (!useHls || selectedPreviewAudioStreamIndex == null) return null
@@ -667,9 +668,16 @@ export default function CutterPanel({
       // storage unavailable: the choice just isn't remembered
     }
   }
-  const handleDirectPlaybackFailed = useCallback(() => {
-    setDirectFailed((prev) => (prev[fileId] ? prev : { ...prev, [fileId]: true }))
+  const forceHls = useCallback(() => {
+    setForcedHls((prev) => (prev[fileId] ? prev : { ...prev, [fileId]: true }))
   }, [fileId])
+  const handleDirectPlaybackFailed = forceHls
+  const handlePreviewAudioChange = (index: number) => {
+    setPreviewAudioStreamIndex(index)
+    // Only HLS carries every track of a file the remux cannot serve (MKV,
+    // large originals). The file stays on HLS from then on.
+    if (index !== defaultAudioStreamIndex && !probe?.can_remux_tracks) forceHls()
+  }
 
   return (
     <PanelLayout
@@ -862,9 +870,9 @@ export default function CutterPanel({
             {useHls && (
               <div className="mb-3 rounded-xl border border-amber-400/30 bg-amber-400/8 px-4 py-3 text-[0.78rem] text-amber-200">
                 <p>
-                  Preview is converted on the fly because this file cannot be played directly in the
-                  browser. Playback may take a few seconds to start, and again after seeking. The
-                  cut itself uses the original file.
+                  Preview is converted on the fly because this file, or its selected audio track,
+                  cannot be played directly in the browser. Playback may take a few seconds to
+                  start, and again after seeking. The cut itself uses the original file.
                 </p>
               </div>
             )}
@@ -872,6 +880,7 @@ export default function CutterPanel({
             <FormSection label="Preview">
               <MediaPlayer
                 source={playerSource}
+                mediaKey={fileId}
                 hlsAudioStreamIndex={hlsAudioPosition}
                 onDirectPlaybackFailed={handleDirectPlaybackFailed}
                 isVideo={isVideo}
@@ -896,7 +905,7 @@ export default function CutterPanel({
                   <AudioTrackSelect
                     streams={probe.audio_streams}
                     value={selectedPreviewAudioStreamIndex}
-                    onChange={setPreviewAudioStreamIndex}
+                    onChange={handlePreviewAudioChange}
                     disabled={locked}
                   />
                 </FormSection>

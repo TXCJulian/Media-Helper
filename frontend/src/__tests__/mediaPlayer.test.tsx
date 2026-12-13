@@ -359,3 +359,58 @@ describe('direct playback fallback', () => {
     expect(onFail).not.toHaveBeenCalled()
   })
 })
+
+describe('position across a source switch of the same file', () => {
+  function trackTime(video: HTMLVideoElement, start: number) {
+    const state = { time: start, written: [] as number[] }
+    Object.defineProperty(video, 'currentTime', {
+      configurable: true,
+      get: () => state.time,
+      set: (v: number) => {
+        state.written.push(v)
+        state.time = v
+      },
+    })
+    return state
+  }
+
+  it('keeps the position when the direct source is reloaded (remux track switch)', () => {
+    const { container, rerender } = render(<MediaPlayer {...baseProps({ mediaKey: 'f1' })} />)
+    const video = container.querySelector('video') as HTMLVideoElement
+    const state = trackTime(video, 42)
+    fireEvent.timeUpdate(video)
+    rerender(
+      <MediaPlayer
+        {...baseProps({
+          mediaKey: 'f1',
+          source: { kind: 'direct', url: '/cutter/stream/demo?audio_stream=2' },
+        })}
+      />,
+    )
+    expect(state.written).toContain(42)
+    expect(state.time).toBe(42)
+    expect(container.textContent).toContain('00:00:42')
+  })
+
+  it('starts HLS at the current position when the same file switches to HLS', () => {
+    const { container, rerender } = render(<MediaPlayer {...baseProps({ mediaKey: 'f1' })} />)
+    const video = container.querySelector('video') as HTMLVideoElement
+    trackTime(video, 42)
+    fireEvent.timeUpdate(video)
+    rerender(<MediaPlayer {...baseProps({ mediaKey: 'f1', source: hlsSource })} />)
+    const hls = FakeHls.instances[0]!
+    expect((hls.config as { startPosition?: number }).startPosition).toBe(42)
+    expect(container.textContent).toContain('00:00:42')
+  })
+
+  it('starts another file from the beginning', () => {
+    const { container, rerender } = render(<MediaPlayer {...baseProps({ mediaKey: 'f1' })} />)
+    const video = container.querySelector('video') as HTMLVideoElement
+    const state = trackTime(video, 42)
+    fireEvent.timeUpdate(video)
+    rerender(<MediaPlayer {...baseProps({ mediaKey: 'f2', source: hlsSource })} />)
+    const hls = FakeHls.instances[0]!
+    expect((hls.config as { startPosition?: number }).startPosition ?? -1).toBe(-1)
+    expect(state.written).not.toContain(42)
+  })
+})

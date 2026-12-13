@@ -142,8 +142,8 @@ def env(tmp_path, monkeypatch):
     procs: list[FakeProc] = []
     builds: list[tuple] = []
 
-    def fake_build(filepath, info, start_segment, out_dir):
-        builds.append((filepath, start_segment, out_dir))
+    def fake_build(filepath, info, start_segment, out_dir, end=None):
+        builds.append((filepath, start_segment, out_dir, end))
         return ["ffmpeg", "-start", str(start_segment), out_dir]
 
     def fake_spawn(cmd):
@@ -309,7 +309,7 @@ def test_idle_reaper_stops_process(env):
 
 def test_slow_build_is_not_idle_stopped(env, monkeypatch):
     # Scaled: build 0.6 s stands in for the ~80 s first HDR build, idle 0.5 s for 60 s.
-    def slow_build(filepath, info, start_segment, out_dir):
+    def slow_build(filepath, info, start_segment, out_dir, end=None):
         time.sleep(0.6)
         return ["ffmpeg", "-start", str(start_segment), out_dir]
 
@@ -366,7 +366,7 @@ def test_delete_does_not_wait_for_blocked_command_build(env, monkeypatch):
     release = threading.Event()
     entered = threading.Event()
 
-    def slow_build(filepath, info, start_segment, out_dir):
+    def slow_build(filepath, info, start_segment, out_dir, end=None):
         entered.set()
         release.wait(5)
         return ["ffmpeg", "-start", str(start_segment), out_dir]
@@ -416,6 +416,51 @@ def test_partial_segment_not_served(env):
     assert last.error is None and last.result == cache_path(session, 1)
 
 
+def test_clean_run_without_segment_serves_empty_fragment(env):
+    """A stream that ended early: no restart loop, no 503 (I3).
+
+    The run from 0 covered video segment 2 and exited cleanly without
+    writing it (ffmpeg 7.1 may write nothing at all for an empty tail).
+    """
+    session = env.new_session()
+    first = request(session, 0)
+    assert wait_until(lambda: len(env.procs) == 1)
+    proc = env.procs[0]
+    produce(proc, 0, 1, renditions=("video",))
+    produce(proc, 0, 1, 2, renditions=("audio1",))
+    waiting = request(session, 2)  # inside the window: waits for this run
+    time.sleep(0.3)
+    assert waiting.is_alive()
+    proc.finish(0)
+    first.join(2)
+    waiting.join(2)
+    assert waiting.error is None, waiting.error
+    with open(waiting.result, "rb") as f:
+        assert f.read() == hls.EMPTY_SEGMENT
+    # Later requests past the stream's end never start ffmpeg either.
+    with open(get_segment_path(session, "video", 7), "rb") as f:
+        assert f.read() == hls.EMPTY_SEGMENT
+    assert get_segment_path(session, "audio1", 2) == cache_path(session, 2, "audio1")
+    assert len(env.procs) == 1
+
+
+def test_stopped_run_without_segment_still_restarts(env):
+    """Only a clean exit proves the stream ended; a stopped run does not."""
+    session = env.new_session()
+    old = start_and_serve(env, session, 50)
+    req = request(session, 300)
+    assert wait_until(lambda: len(env.procs) == 2)
+    assert wait_until(lambda: not old.running)
+    produce(env.procs[1], 300, 301)
+    req.join(2)
+    back = request(session, 52)  # never written by the stopped run
+    assert wait_until(lambda: len(env.procs) == 3)
+    assert env.procs[2].start == 52
+    produce(env.procs[2], 52, 53)
+    back.join(2)
+    assert back.error is None and back.result == cache_path(session, 52)
+
+
 def test_killed_run_drops_its_unfinished_segment(env):
     session = env.new_session()
     old = start_and_serve(env, session, 50)
@@ -457,6 +502,31 @@ def test_init_waits_for_run_and_is_cached(env):
         session.out_dir, "video", "init.mp4"
     )
     assert len(env.procs) == 1
+
+
+def test_session_uses_content_length(env, monkeypatch):
+    """The playlist and the encoder end at the content end, not at the
+    probed duration (which includes start_time for ffmpeg-muxed MKV; I2)."""
+    seen = []
+
+    def fake_content_duration(filepath, info):
+        seen.append(filepath)
+        return 30.0
+
+    monkeypatch.setattr(hls, "content_duration", fake_content_duration)
+    session = env.new_session({**INFO, "duration": 31.4, "start_time": 1.4})
+    assert session.duration == 30.0
+    assert session.segment_count == 8
+    with pytest.raises(ValueError):
+        get_segment_path(session, "video", 8)
+    req = request(session, 7)
+    assert wait_until(lambda: len(env.procs) == 1)
+    assert env.builds[0][3] == 30.0
+    env.procs[0].finish(0)
+    req.join(2)
+    # Measured once per session, not per request.
+    assert get_session(session.job_id, env.src, INFO) is session
+    assert seen == [env.src]
 
 
 def test_bad_rendition_and_range(env):

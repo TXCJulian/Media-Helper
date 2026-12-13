@@ -17,9 +17,18 @@ Splicing across restarts: the input is seeked accurately to ``4n`` (input
 0 there; keyframes are forced at every multiple of 4 s of that encoder time,
 and ``-output_ts_offset 4n`` shifts the muxed timeline so segment ``n``
 starts at exactly ``4n`` and is numbered ``n``.
+
+The tail: every rendition must hold media up to the playlist end, or its last
+segment is empty (ffmpeg 9.1 writes a fragment without samples) or missing
+(possible with other muxer versions), and hls.js then stalls before the end
+instead of ending the stream.  Streams rarely end together, so the video is
+padded by repeating its last frame and audio with silence, and the output is
+cut at the playlist end (``-t``).  A tail shorter than ``MIN_TAIL_SECONDS``
+may hold no frame at all, so it is left out of the playlist.
 """
 
 import logging
+import math
 import os
 
 from app.core import hwaccel
@@ -27,6 +36,12 @@ from app.core import hwaccel
 logger = logging.getLogger(__name__)
 
 SEGMENT_SECONDS = 4
+# Shortest last segment kept in the playlist: longer than one frame of any
+# common video frame rate and one audio frame.
+MIN_TAIL_SECONDS = 0.1
+
+_PAD_VIDEO = "tpad=stop_mode=clone:stop=-1"
+_PAD_AUDIO = "apad"
 
 _MAX_HEIGHT = 1080
 _X264_PRESET = "superfast"
@@ -66,6 +81,21 @@ _SW_PIX_FMT = {
     "h264_amf": "nv12",
     "h264_vaapi": "nv12",
 }
+
+
+def playlist_end(duration: float) -> float:
+    """End of the preview playlist for a source with *duration* s of content.
+
+    The content length, minus a last segment shorter than ``MIN_TAIL_SECONDS``
+    (which also absorbs float noise just above a multiple of the grid).
+    """
+    if not math.isfinite(duration) or duration <= 0:
+        return 0.0
+    full = int(duration // SEGMENT_SECONDS)
+    remainder = round(duration - full * SEGMENT_SECONDS, 3)
+    if remainder < MIN_TAIL_SECONDS:
+        return float(full * SEGMENT_SECONDS)
+    return float(duration)
 
 
 def audio_rendition_name(stream: dict) -> str:
@@ -198,27 +228,43 @@ def _video_args(info: dict) -> tuple[list[str], list[str]]:
             filters.append("hwupload")
             encode = _without_option(encode, "-pix_fmt")
 
+    # Pad first: the clones then take the same route as every other frame.
+    # tpad's clone mode accepts any pixel format, hardware frames included.
+    filters.insert(0, _PAD_VIDEO)
+
     output = list(encode)
     # No B-frames: with the edit list gone (see _FMP4_SEGMENT_OPTIONS) the
     # reorder delay would start video 1-2 frames late.  A generic encoder
     # option, so every encoder name above accepts it.
     output += ["-bf", "0"]
     output += _FORCED_IDR_ARGS.get(encoder, [])
-    if filters:
-        output += ["-vf", ",".join(filters)]
+    output += ["-vf", ",".join(filters)]
     output += ["-force_key_frames", f"expr:gte(t,n_forced*{SEGMENT_SECONDS})"]
     return hw_input, output
 
 
 def build_hls_command(
-    filepath: str, info: dict, start_segment: int, out_dir: str
+    filepath: str,
+    info: dict,
+    start_segment: int,
+    out_dir: str,
+    end: float | None = None,
 ) -> list[str]:
     """Build the ffmpeg command that writes HLS segments from *start_segment* on.
 
     *info* is ``probe_file(filepath)``.  Segment ``n`` covers ``[4n, 4n+4)``
     on the preview timeline (the source's own ``start_time`` is not added).
+    *end* is the playlist end (``playlist_end`` of the content length); it
+    defaults to that of the probed duration.
     """
     start = int(start_segment) * SEGMENT_SECONDS
+    if end is None:
+        try:
+            end = playlist_end(float(info.get("duration") or 0.0))
+        except (TypeError, ValueError):
+            end = 0.0
+    if not end > start:
+        raise ValueError(f"Segment {start_segment} starts at or after the end")
     has_video = info.get("video_codec") is not None
     audio_streams = list(info.get("audio_streams") or [])
     if not has_video and not audio_streams:
@@ -256,7 +302,11 @@ def build_hls_command(
             _AUDIO_CHANNELS,
             f"-b:a:{i}",
             _AUDIO_BITRATE,
+            f"-filter:a:{i}",
+            _PAD_AUDIO,
         ]
+    # Padded streams never end on their own: the cut is mandatory.
+    cmd += ["-t", f"{end - start:.3f}"]
 
     # ffmpeg's hls muxer derives the init segment's directory from the
     # playlist path by its last "/", so use forward slashes on Windows too.

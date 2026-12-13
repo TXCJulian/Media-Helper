@@ -142,6 +142,29 @@ def list_cutter_files(
     return {"files": files}
 
 
+def can_remux_tracks(filepath: str, info: dict, job_id: str) -> bool:
+    """Whether ``/cutter/stream`` can serve a non-default audio track.
+
+    The per-track remux needs a job directory, a browser-native container
+    and a source no larger than ``CUTTER_MAX_DIRECT_REMUX_BYTES`` (so preview
+    startup never waits on a long remux).  For any other direct-play source
+    the player switches to HLS to play a non-default track.
+    """
+    if not job_id:
+        return False
+    if needs_transcoding(
+        info.get("audio_codec", "unknown"),
+        filepath,
+        info.get("video_codec", "") or "",
+    ):
+        return False
+    try:
+        size = os.path.getsize(filepath)
+    except OSError:
+        return False
+    return size <= config.CUTTER_MAX_DIRECT_REMUX_BYTES
+
+
 @router.get("/cutter/probe")
 def cutter_probe(
     path: str = Query(..., max_length=500),
@@ -161,6 +184,7 @@ def cutter_probe(
             info.get("video_codec", "") or "",
         )
         info["needs_hls"] = needs_hls(info)
+        info["can_remux_tracks"] = can_remux_tracks(resolved, info, job_id)
 
         if job_id:
             with get_job_meta_lock(job_id):
@@ -298,11 +322,11 @@ def cutter_hls_master(file_id: str):
     description="VOD media playlist of one rendition (video or audio<index>).",
 )
 def cutter_hls_playlist(file_id: str, rendition: str):
-    session, info = _hls_open(file_id)
+    session, _ = _hls_open(file_id)
     if rendition not in session.renditions:
         raise HTTPException(status_code=404, detail="Unknown rendition")
     return Response(
-        hls.build_media_playlist(float(info.get("duration") or 0), rendition),
+        hls.build_media_playlist(session.duration, rendition),
         media_type=_HLS_PLAYLIST_TYPE,
         headers={"Cache-Control": "no-cache"},
     )
@@ -364,26 +388,17 @@ def cutter_stream(
                 ),
             )
 
-    needs_tx = needs_transcoding(
-        probe.get("audio_codec", "unknown"),
-        resolved,
-        probe.get("video_codec", "") or "",
-    )
-    source_file_size = os.path.getsize(resolved)
     audio_streams = probe.get("audio_streams", [])
     default_audio_index = audio_streams[0].get("index") if audio_streams else None
 
     if (
         audio_stream is not None
-        and job_id
-        and not needs_tx
         and audio_stream != default_audio_index
-        and source_file_size <= config.CUTTER_MAX_DIRECT_REMUX_BYTES
+        and can_remux_tracks(resolved, probe, job_id)
     ):
-        # Only remux for browser-native containers (MP4, WebM, etc.) where
-        # non-default track isolation is meaningful and expected to be quick.
-        # Files that need transcoding (MKV, AVI, etc.) or large originals are
-        # served raw so preview startup doesn't block on a full-file remux.
+        # Other sources (MKV, AVI, large originals) are served raw; the
+        # player uses HLS for their non-default tracks (``can_remux_tracks``
+        # in the probe).
         try:
             resolved = get_track_remux(resolved, audio_stream, job_id)
         except RuntimeError as e:

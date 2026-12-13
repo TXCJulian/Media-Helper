@@ -21,9 +21,10 @@ import time
 import uuid
 from collections import deque
 
-from app.cutter.hls_encode import SEGMENT_SECONDS, build_hls_command
+from app.cutter.hls_encode import SEGMENT_SECONDS, build_hls_command, playlist_end
 from app.cutter.jobs import get_job_dir
 from app.cutter.preview import _preview_cache_key
+from app.cutter.probe import content_duration
 from app.cutter.processes import (
     _begin_job_operation,
     _close_pipe,
@@ -41,7 +42,11 @@ _VIDEO_CODEC = "avc1.640028"
 _AUDIO_CODEC = "mp4a.40.2"
 _VIDEO_BANDWIDTH = 5_000_000
 _AUDIO_ONLY_BANDWIDTH = 200_000
-_MIN_SEGMENT_SECONDS = 0.01
+
+# Served for a segment past the end of its stream (see ``_wait_for``): an fMP4
+# segment-type box without samples, byte for byte what ffmpeg 9.1's muxer
+# writes for an empty tail.  hls.js loads it without an error or a retry.
+EMPTY_SEGMENT = b"\x00\x00\x00\x18stypmsdh\x00\x00\x00\x00msdhmsix"
 
 
 def _quote(value: str) -> str:
@@ -59,18 +64,17 @@ def list_renditions(info: dict) -> list[str]:
 
 
 def segment_count(duration: float) -> int:
-    if not math.isfinite(duration) or duration <= 0:
+    """Segments in the playlist of a source with *duration* s of content."""
+    end = playlist_end(duration)
+    if end <= 0:
         return 0
-    full = int(duration // SEGMENT_SECONDS)
-    remainder = round(duration - full * SEGMENT_SECONDS, 3)
-    if remainder < _MIN_SEGMENT_SECONDS:
-        # Float noise just above a multiple of the grid: no empty segment.
-        return full
-    return full + 1
+    return math.ceil(round(end / SEGMENT_SECONDS, 6))
 
 
 def build_media_playlist(duration: float, rendition: str) -> str:
+    """VOD playlist; *duration* is the content length (``HlsSession.duration``)."""
     count = segment_count(duration)
+    end = playlist_end(duration)
     lines = [
         "#EXTM3U",
         "#EXT-X-VERSION:7",
@@ -81,7 +85,7 @@ def build_media_playlist(duration: float, rendition: str) -> str:
         f"#EXT-X-MAP:URI={_quote(f'{rendition}/init.mp4')}",
     ]
     for n in range(count):
-        length = min(SEGMENT_SECONDS, duration - n * SEGMENT_SECONDS)
+        length = min(SEGMENT_SECONDS, end - n * SEGMENT_SECONDS)
         lines.append(f"#EXTINF:{length:.3f},")
         lines.append(f"{rendition}/{n}.m4s")
     lines.append("#EXT-X-ENDLIST")
@@ -212,14 +216,18 @@ class HlsSession:
         info: dict,
         out_dir: str,
         renditions: tuple[str, ...],
-        count: int,
+        duration: float,
     ) -> None:
         self.job_id = job_id
         self.filepath = filepath
         self.info = info
         self.out_dir = out_dir
         self.renditions = renditions
-        self.segment_count = count
+        self.duration = duration  # content length from the file start
+        self.segment_count = segment_count(duration)
+        # rendition -> first segment a cleanly finished run did not write:
+        # that stream ends before it (guarded by ``_registry_lock``).
+        self.ended: dict[str, int] = {}
         self.cond = threading.Condition()
         self.run: _Run | None = None
         self.closed = False
@@ -259,15 +267,15 @@ def get_session(job_id: str, filepath: str, info: dict) -> HlsSession:
     """Return the session for *filepath* in job *job_id*, creating it if needed.
 
     *info* is ``probe_file(filepath)``.  Raises ValueError for an invalid or
-    unknown job id, or a source without duration or streams.
+    unknown job id, or a source without duration or streams.  A new session
+    measures the content length once (``content_duration``).
     """
     job_dir = get_job_dir(job_id)
     try:
         duration = float(info.get("duration") or 0.0)
     except (TypeError, ValueError):
         duration = 0.0
-    count = segment_count(duration)
-    if count <= 0:
+    if segment_count(duration) <= 0:
         raise ValueError("Source has no playable duration")
     renditions = tuple(list_renditions(info))
     if not renditions:
@@ -283,9 +291,12 @@ def get_session(job_id: str, filepath: str, info: dict) -> HlsSession:
             session = _sessions.get(key)
         if session is not None:
             return session
+        content = content_duration(filepath, info)
+        if segment_count(content) <= 0:
+            raise ValueError("Source has no playable duration")
         out_dir = os.path.join(job_dir, "hls", key[1])
         _prepare_session_dir(out_dir, renditions)
-        session = HlsSession(job_id, filepath, info, out_dir, renditions, count)
+        session = HlsSession(job_id, filepath, info, out_dir, renditions, content)
         with _registry_lock:
             _sessions[key] = session
         return session
@@ -390,10 +401,17 @@ def _wait_for(
                 raise SegmentUnavailable("HLS session closed")
             run = session.run
             active = run is not None and run.active
+            ended_at = session.ended.get(rendition, session.segment_count)
         if run is not None:
             _promote(session, run)
         if os.path.isfile(target):
             return target
+        if n is not None and n >= ended_at:
+            # The stream ended before n: a clean run covered n and wrote
+            # nothing (or nothing complete).  Restarting would write nothing
+            # again, so every retry of the player would spawn ffmpeg and get
+            # a 503; serve an empty segment instead.
+            return _write_empty_segment(target)
 
         if bound is None:
             # Only the first decision may start ffmpeg; a waiter that loses
@@ -415,6 +433,51 @@ def _wait_for(
             raise SegmentUnavailable("Timed out waiting for the segment")
         with session.cond:
             session.cond.wait(min(_POLL_SECONDS, remaining))
+
+
+def _write_empty_segment(target: str) -> str:
+    tmp = f"{target}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(EMPTY_SEGMENT)
+        os.replace(tmp, target)
+    except OSError as exc:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        if not os.path.isfile(target):
+            raise SegmentUnavailable("Could not write the end-of-stream segment") from exc
+    return target
+
+
+def _record_stream_ends(session: HlsSession, run: _Run) -> None:
+    """After a clean exit: note each rendition that ended before the grid end.
+
+    The run reached the end of the source; the segment it would have
+    written next (and anything after it) does not exist for that stream.
+    Caller has promoted the run's final segments.
+    """
+    ends: dict[str, int] = {}
+    with run.lock:
+        for rendition in session.renditions:
+            pos = run.next.get(rendition, run.start)
+            if pos >= session.segment_count:
+                continue
+            leftover = os.path.join(run.out_dir, rendition, f"{pos}.m4s")
+            if os.path.isfile(leftover):
+                continue  # written but not moved into the cache: no proof
+            ends[rendition] = pos
+    if not ends:
+        return
+    with _registry_lock:
+        for rendition, pos in ends.items():
+            session.ended[rendition] = min(session.ended.get(rendition, pos), pos)
+    logger.info(
+        "HLS for job %s: streams end before the playlist end: %s",
+        session.job_id,
+        ", ".join(f"{r} at segment {p}" for r, p in sorted(ends.items())),
+    )
 
 
 def _restart(session: HlsSession, expected: _Run | None, n: int | None) -> _Run | None:
@@ -462,7 +525,13 @@ def _launch(session: HlsSession, run: _Run) -> None:
     try:
         # May block on the first HDR call (tone-map probe), so it runs before
         # the job operation: a job delete must not wait for it.  No lock held.
-        cmd = build_hls_command(session.filepath, session.info, run.start, run.out_dir)
+        cmd = build_hls_command(
+            session.filepath,
+            session.info,
+            run.start,
+            run.out_dir,
+            end=playlist_end(session.duration),
+        )
     except Exception as exc:
         logger.warning(
             "Could not build HLS ffmpeg command for job %s: %s", job_id, exc
@@ -659,6 +728,8 @@ def _monitor(session: HlsSession, run: _Run, drainer: threading.Thread | None) -
             # A stopped run's last segment may be cut short even on exit 0.
             run.final = rc == 0 and not intentional
         _promote(session, run)
+        if run.final:
+            _record_stream_ends(session, run)
         shutil.rmtree(run.out_dir, ignore_errors=True)
 
         if rc == 0 or intentional:

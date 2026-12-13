@@ -28,6 +28,12 @@ _PASSTHROUGH_CODECS = {
 _MP4_AUDIO_PASSTHROUGH = {"aac", "mp3"}
 _BROWSER_VIDEO_CODECS = {"h264", "hevc", "h265", "vp8", "vp9", "av1"}
 _HDR_TRANSFERS = {"smpte2084", "arib-std-b67"}
+# A source starting later than this plays direct on its raw timestamps while
+# the cut, HLS, waveform and thumbnails count from the file start.
+_START_TIME_TOLERANCE = 0.05
+# How far before the probed end ffprobe starts reading packets to find the
+# real end of a Matroska file.
+_END_PROBE_WINDOW = 10.0
 
 
 # File extensions browsers can play natively
@@ -285,11 +291,92 @@ def probe_file(filepath: str) -> dict:
     return info
 
 
+def _start_time(info: dict) -> float:
+    try:
+        return float(info.get("start_time") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def content_duration(filepath: str, info: dict) -> float:
+    """Length of the content from the file start (the HLS/cut timeline).
+
+    *info* is ``probe_file(filepath)``.  mov/mp4 and mpegts report the
+    content length as the duration.  Matroska reports its Segment Duration,
+    which ffmpeg's muxer writes as the end timestamp (start_time included)
+    and mkvmerge as the length, so a Matroska source with start_time > 0 is
+    measured: ffprobe reads the packets near the end.  Falls back to the
+    probed duration.
+    """
+    try:
+        duration = float(info.get("duration") or 0.0)
+    except (TypeError, ValueError):
+        duration = 0.0
+    start = _start_time(info)
+    container = str(info.get("container") or "")
+    if start <= _START_TIME_TOLERANCE or "matroska" not in container:
+        return duration
+    # Past the end is fine: the seek lands on the last keyframe.
+    seek = max(0.0, start + duration - _END_PROBE_WINDOW)
+    cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-read_intervals",
+        f"{seek:.3f}%",
+        "-show_entries",
+        "packet=stream_index,pts_time,duration_time",
+        "-of",
+        "csv=p=0",
+        filepath,
+    ]
+    try:
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            stdin=subprocess.DEVNULL,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        logger.warning("Could not measure the end of %s", filepath, exc_info=True)
+        return duration
+    end = 0.0
+    if result.returncode == 0:
+        for line in (result.stdout or "").splitlines():
+            parts = line.strip().split(",")
+            if len(parts) < 3:
+                continue
+            try:
+                pts = float(parts[1])
+            except ValueError:
+                continue
+            try:
+                length = float(parts[2])
+            except ValueError:
+                length = 0.0
+            end = max(end, pts + length)
+    if end <= start:
+        logger.warning(
+            "Could not measure the end of %s; using the probed duration", filepath
+        )
+        return duration
+    return end - start
+
+
 def needs_hls(info: dict) -> bool:
     """Return True if the preview must go through HLS instead of direct play.
 
-    Based on codecs and HDR only; the container never counts.
+    Based on codecs, HDR and the start time; the container never counts.
+    A source with start_time > 0 would play direct on its raw timestamps, out
+    of step with the cut, the HLS preview, waveform and thumbnails, which all
+    count from the file start.
     """
+    if _start_time(info) > _START_TIME_TOLERANCE:
+        return True
     vcodec = (info.get("video_codec") or "").lower()
     if vcodec and vcodec not in _BROWSER_VIDEO_CODECS:
         return True

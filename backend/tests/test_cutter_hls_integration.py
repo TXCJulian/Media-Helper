@@ -107,7 +107,22 @@ def media(tmp_path_factory):
                 str(hdr),
             ]
         )
-    return {"main": str(main), "audio": str(audio), "hdr": str(hdr)}
+    # Video ends at 7.5 s, audio at 9.0 s: video has no frame in segment 2.
+    short = d / "short_video.mkv"
+    _run(
+        [
+            "ffmpeg", "-y", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=7.5",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=9",
+            *vcodec, "-pix_fmt", "yuv420p", "-c:a", "ac3", str(short),
+        ]
+    )
+    return {
+        "main": str(main),
+        "audio": str(audio),
+        "hdr": str(hdr),
+        "short": str(short),
+    }
 
 
 def _probe_segment(tmp_path, session, rendition, n, stream, entries):
@@ -239,3 +254,88 @@ def test_hdr_source_tonemapped(media, jobs, tmp_path):
     print("hdr stream", stream)
     assert stream.get("color_transfer") != "smpte2084"
     assert stream["pix_fmt"] == "yuv420p"
+
+
+def _packets(tmp_path, session, rendition, n, kind):
+    data = _probe_segment(
+        tmp_path, session, rendition, n, kind, "packet=pts_time"
+    )
+    return [float(p["pts_time"]) for p in data.get("packets", [])]
+
+
+def test_playlist_length_excludes_start_time(media, jobs):
+    """main.mkv: 30 s of content from 1.4 s; ffmpeg's MKV Duration says 31.4 (I2)."""
+    session, info = _session(jobs, media["main"])
+    print("probed duration", info["duration"], "content", session.duration)
+    assert info["duration"] > 31.0
+    assert session.duration == pytest.approx(30.0, abs=0.05)
+    assert session.segment_count == 8
+
+
+def test_tail_segment_of_shorter_stream_has_media(media, jobs, tmp_path):
+    """Video ends 1.5 s before audio: its last segment still holds frames (I3)."""
+    session, _ = _session(jobs, media["short"])
+    assert session.segment_count == 3
+    video = _packets(tmp_path, session, "video", 2, "v:0")
+    print("video seg2 packets", len(video), video[:1])
+    assert video, "empty video tail segment"
+    # A run with no source video left holds only padded clones of the last
+    # frame; they start with the audio, i.e. one AAC priming delay (23 ms)
+    # late.  Harmless for a frozen tail; runs with real frames stay on 4n.
+    assert min(video) == pytest.approx(8.0, abs=AUDIO_TOLERANCE)
+    audio = _packets(tmp_path, session, "audio1", 2, "a:0")
+    assert audio and max(audio) < 9.0 + AUDIO_TOLERANCE
+
+
+def test_tail_from_an_earlier_run_has_media(media, jobs, tmp_path):
+    session, _ = _session(jobs, media["short"])
+    get_segment_path(session, "video", 1)  # run starts at 1 and covers 2
+    video = _packets(tmp_path, session, "video", 2, "v:0")
+    assert video and min(video) == pytest.approx(8.0, abs=VIDEO_TOLERANCE)
+
+
+class _DropOnExit:
+    """Wraps a real ffmpeg; deletes one output file when it exits.
+
+    Simulates a muxer (e.g. ffmpeg 7.1) that writes no file for an empty
+    tail segment.
+    """
+
+    def __init__(self, proc, path):
+        self._proc = proc
+        self._path = path
+
+    def _drop(self, rc):
+        if rc is not None and os.path.exists(self._path):
+            os.remove(self._path)
+        return rc
+
+    def poll(self):
+        return self._drop(self._proc.poll())
+
+    def wait(self, timeout=None):
+        return self._drop(self._proc.wait(timeout))
+
+    def __getattr__(self, name):
+        return getattr(self._proc, name)
+
+
+def test_missing_tail_segment_does_not_restart(media, jobs, tmp_path, monkeypatch):
+    spawned = []
+    real_spawn = hls._spawn
+
+    def spawn(cmd):
+        start = int(cmd[cmd.index("-start_number") + 1])
+        spawned.append(start)
+        base = cmd[cmd.index("-hls_segment_filename") + 1].rsplit("/%v/", 1)[0]
+        return _DropOnExit(real_spawn(cmd), os.path.join(base, "video", "2.m4s"))
+
+    monkeypatch.setattr(hls, "_spawn", spawn)
+    monkeypatch.setattr(hls, "SEGMENT_WAIT_TIMEOUT", 60)
+    session, _ = _session(jobs, media["short"])
+    get_segment_path(session, "video", 1)
+    path = get_segment_path(session, "video", 2)
+    with open(path, "rb") as f:
+        assert f.read() == hls.EMPTY_SEGMENT
+    assert get_segment_path(session, "audio1", 2)
+    assert spawned == [1]

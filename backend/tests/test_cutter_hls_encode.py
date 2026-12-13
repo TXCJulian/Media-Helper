@@ -37,10 +37,12 @@ def _info(**overrides):
     return info
 
 
-def _build(info=None, start_segment=0, out_dir="/jobs/j1/hls/abc"):
+def _build(info=None, start_segment=0, out_dir="/jobs/j1/hls/abc", **kwargs):
     from app.cutter.hls_encode import build_hls_command
 
-    return build_hls_command("/media/movie.mkv", info or _info(), start_segment, out_dir)
+    return build_hls_command(
+        "/media/movie.mkv", info or _info(), start_segment, out_dir, **kwargs
+    )
 
 
 def _value(cmd, flag):
@@ -192,7 +194,7 @@ def test_vaapi_scales_and_tonemaps_on_gpu(monkeypatch):
     monkeypatch.setattr(hwaccel, "get_tonemap_route", lambda: "vaapi")
     cmd = _build(_info(width=3840, height=2160, is_hdr=True))
     vf = _video_filter(cmd)
-    assert vf.startswith("tonemap_vaapi=")
+    assert vf.startswith("tpad=stop_mode=clone:stop=-1,tonemap_vaapi=")
     assert "scale_vaapi=w=1920:h=1080" in vf
     assert _value(cmd, "-hwaccel_output_format") == "vaapi"
     assert cmd.count("-vf") == 1
@@ -202,7 +204,7 @@ def test_vaapi_sdr_without_scaling_uploads_for_encoder(monkeypatch):
     _use_gpu(monkeypatch, "vaapi", "h264_vaapi")
     cmd = _build(_info(width=1280, height=720))
     assert cmd.count("-vf") == 1
-    assert _video_filter(cmd) == "format=nv12,hwupload"
+    assert _video_filter(cmd) == "tpad=stop_mode=clone:stop=-1,format=nv12,hwupload"
 
 
 def test_opencl_route_inits_device(monkeypatch):
@@ -235,9 +237,31 @@ def test_audio_renditions_per_stream():
     )
 
 
+def test_tail_padded_and_cut_at_playlist_end():
+    # Every rendition must have media up to the playlist end, whichever
+    # stream ends first and whatever the muxer does with an empty tail (I3):
+    # the shorter streams are padded and all are cut at the playlist end.
+    cmd = _build(start_segment=10, end=50.5)
+    assert _video_filter(cmd).startswith("tpad=stop_mode=clone:stop=-1")
+    assert _value(cmd, "-filter:a:0") == "apad"
+    assert _value(cmd, "-t") == "10.500"
+    assert cmd.index("-t") > cmd.index("-i")
+
+
+def test_end_defaults_to_the_playlist_end_of_the_probed_duration():
+    cmd = _build(_info(duration=600.05))
+    assert _value(cmd, "-t") == "600.000"
+
+
+def test_video_without_other_filters_still_padded():
+    cmd = _build(_info(width=1280, height=720))
+    assert _video_filter(cmd) == "tpad=stop_mode=clone:stop=-1"
+
+
 def test_audio_only_source():
     info = _info(video_codec=None, width=0, height=0)
     cmd = _build(info)
+    assert _value(cmd, "-filter:a:0") == "apad"
     maps = [cmd[k + 1] for k, v in enumerate(cmd) if v == "-map"]
     assert maps == ["0:1"]
     assert "-c:v" not in cmd
@@ -380,3 +404,11 @@ def test_no_b_frames_software_and_gpu(monkeypatch):
         cmd = _build()
         assert _value(cmd, "-bf") == "0", encoder
         assert cmd.index("-bf") > cmd.index("-c:v"), encoder
+
+
+def test_start_at_or_after_the_end_is_refused():
+    # Padding never ends by itself; without a cut ffmpeg would run forever.
+    with pytest.raises(ValueError):
+        _build(start_segment=10, end=40.0)
+    with pytest.raises(ValueError):
+        _build(_info(duration=0))

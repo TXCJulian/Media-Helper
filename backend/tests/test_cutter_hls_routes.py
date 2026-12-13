@@ -24,7 +24,7 @@ def fid(tmp_media_dir, base_label):
 
 @pytest.fixture
 def session():
-    return SimpleNamespace(renditions=("video", "audio1"))
+    return SimpleNamespace(renditions=("video", "audio1"), duration=30.0)
 
 
 @pytest.fixture
@@ -48,6 +48,19 @@ def test_media_playlist_route(client, fid, patched):
     assert r.status_code == 200
     assert r.text == hls.build_media_playlist(30.0, "audio1")
     assert r.headers["cache-control"] == "no-cache"
+
+
+def test_media_playlist_route_uses_session_content_length(client, fid, session):
+    # The probe says 31.4 s (MKV Duration incl. start_time 1.4); the session
+    # measured 30 s of content (I2).
+    session.duration = 30.0
+    info = {**INFO, "duration": 31.4, "start_time": 1.4}
+    with patch("app.cutter.routes.probe_file", return_value=info), patch(
+        "app.cutter.routes.hls.get_session", return_value=session
+    ):
+        r = client.get(f"/cutter/hls/{fid}/video.m3u8")
+    assert r.status_code == 200
+    assert r.text == hls.build_media_playlist(30.0, "video")
 
 
 def test_media_playlist_route_rejects_unknown_rendition(client, fid, patched):
