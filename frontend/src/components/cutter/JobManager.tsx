@@ -32,12 +32,16 @@ export default function JobManager({
   onLog,
   onOpenJob,
   showBaseLabel,
+  variant = 'inline',
 }: {
   activeJobId?: string
   onLog?: (msg: string) => void
   onOpenJob?: (job: CutterJob) => void
   showBaseLabel?: boolean
+  /** inline: collapsible section (lists on first open). drawer: always expanded, lists on mount. */
+  variant?: 'inline' | 'drawer'
 }) {
+  const isDrawer = variant === 'drawer'
   const [jobs, setJobs] = useState<CutterJob[]>([])
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
@@ -64,9 +68,11 @@ export default function JobManager({
     }
   }, [])
 
+  const expanded = isDrawer || open
+
   useEffect(() => {
-    if (open) void refresh()
-  }, [open, refresh])
+    if (expanded) void refresh()
+  }, [expanded, refresh])
 
   const handleDelete = async (jobId: string) => {
     try {
@@ -78,36 +84,49 @@ export default function JobManager({
   }
 
   return (
-    <div className="mt-6">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className={`flex w-full cursor-pointer items-center gap-2 border border-[var(--glass-border)] bg-[var(--glass-bg)] px-4 py-2.5 text-left text-[0.8rem] font-medium text-white/70 backdrop-blur-sm transition hover:border-emerald-400/30 hover:text-white/90 ${open ? 'rounded-t-xl' : 'rounded-xl'}`}
-      >
-        <span className={`inline-block transition-transform ${open ? 'rotate-90' : ''}`}>
-          &#9654;
-        </span>
-        Jobs {jobs.length > 0 && `(${jobs.length})`}
-        {open && (
-          <span className="ml-auto flex h-[26px] w-[26px] items-center justify-center">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                if (!loading) void refresh()
-              }}
-              disabled={loading}
-              className="flex h-[26px] w-[26px] cursor-pointer items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--bg-input)] text-[0.8rem] text-[var(--text-secondary)] transition-all duration-200 hover:border-[var(--glass-border-hover)] hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-primary)] disabled:cursor-wait disabled:opacity-80"
-              title={loading ? 'Refreshing jobs...' : 'Refresh jobs'}
-            >
-              {loading ? <span className="spinner-xs" /> : '\u21BB'}
-            </button>
+    <div className={isDrawer ? '' : 'mt-6'}>
+      {!isDrawer && (
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          className={`flex w-full cursor-pointer items-center gap-2 border border-[var(--glass-border)] bg-[var(--glass-bg)] px-4 py-2.5 text-left text-[0.8rem] font-medium text-white/70 backdrop-blur-sm transition hover:border-emerald-400/30 hover:text-white/90 ${open ? 'rounded-t-xl' : 'rounded-xl'}`}
+        >
+          <span className={`inline-block transition-transform ${open ? 'rotate-90' : ''}`}>
+            &#9654;
           </span>
-        )}
-      </button>
+          Jobs {jobs.length > 0 && `(${jobs.length})`}
+          {open && (
+            <span className="ml-auto flex h-[26px] w-[26px] items-center justify-center">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (!loading) void refresh()
+                }}
+                disabled={loading}
+                className="flex h-[26px] w-[26px] cursor-pointer items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--bg-input)] text-[0.8rem] text-[var(--text-secondary)] transition-all duration-200 hover:border-[var(--glass-border-hover)] hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-primary)] disabled:cursor-wait disabled:opacity-80"
+                title={loading ? 'Refreshing jobs...' : 'Refresh jobs'}
+              >
+                {loading ? <span className="spinner-xs" /> : '\u21BB'}
+              </button>
+            </span>
+          )}
+        </button>
+      )}
 
-      {open && (
-        <div className="max-h-[min(480px,60vh)] space-y-3 overflow-y-auto rounded-b-xl border border-t-0 border-[var(--glass-border)] bg-black/20 p-4">
+      {expanded && (
+        <div
+          className={
+            isDrawer
+              ? 'space-y-3'
+              : 'max-h-[min(480px,60vh)] space-y-3 overflow-y-auto rounded-b-xl border border-t-0 border-[var(--glass-border)] bg-black/20 p-4'
+          }
+        >
+          {isDrawer && loading && jobs.length === 0 && (
+            <div className="flex justify-center py-4">
+              <span className="spinner-xs" />
+            </div>
+          )}
           {refreshError && (
             <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-2 text-[0.72rem] text-red-300">
               Failed to refresh jobs: {refreshError}

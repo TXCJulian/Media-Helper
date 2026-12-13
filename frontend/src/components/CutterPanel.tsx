@@ -6,6 +6,7 @@ import TrimControls from '@/components/cutter/TrimControls'
 import OutputSettings from '@/components/cutter/OutputSettings'
 import AudioTrackSelect from '@/components/cutter/AudioTrackSelect'
 import JobManager from '@/components/cutter/JobManager'
+import JobsDrawer from '@/components/cutter/JobsDrawer'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import FormSection from '@/components/ui/FormSection'
 import { connectSSE } from '@/lib/sse'
@@ -188,6 +189,7 @@ export default function CutterPanel({
   const [statusFailed, setStatusFailed] = useState(false)
   const [wide, setWide] = useState(readWideLayout)
   const [filesCollapsed, setFilesCollapsed] = useState(readFilesCollapsed)
+  const [jobsOpen, setJobsOpen] = useState(false)
   const wideViewport = useMediaQuery(WIDE_QUERY)
   // The stored preference only takes effect where three columns fit.
   const wideActive = wide && wideViewport
@@ -809,6 +811,22 @@ export default function CutterPanel({
     </div>
   )
 
+  const ffmpegInfo = (
+    <>
+      <span>ffmpeg {ffmpegVersionLabel(status, statusFailed)}</span>
+      {status?.ffmpeg_available && status.ffmpeg_build && (
+        <>
+          <span className="text-white/10">·</span>
+          <span>{status.ffmpeg_build === 'jellyfin' ? 'Jellyfin build' : 'Standard build'}</span>
+        </>
+      )}
+    </>
+  )
+  const headerButtonClass =
+    'flex h-[38px] cursor-pointer items-center justify-center rounded-[10px] border backdrop-blur-[16px] transition-all duration-200'
+  const headerButtonIdle =
+    'border-[var(--glass-border)] bg-[var(--bg-glass)] text-[var(--text-secondary)] hover:border-[var(--glass-border-hover)] hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-primary)]'
+
   return (
     <PanelLayout
       title="Media Cutter"
@@ -816,32 +834,48 @@ export default function CutterPanel({
       maxWidth="1100px"
       fill={wideActive}
       rightElement={
-        <button
-          type="button"
-          aria-pressed={wide}
-          aria-label="Wide layout"
-          title="Wide layout"
-          onClick={toggleWide}
-          className={`ml-auto flex h-[38px] w-[38px] cursor-pointer items-center justify-center rounded-[10px] border backdrop-blur-[16px] transition-all duration-200 ${
-            wide
-              ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-300'
-              : 'border-[var(--glass-border)] bg-[var(--bg-glass)] text-[var(--text-secondary)] hover:border-[var(--glass-border-hover)] hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+        <div className="ml-auto flex items-center gap-2">
+          {wideActive && (
+            <>
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/6 bg-white/[0.03] px-4 py-1.5 text-[0.72rem] text-[var(--text-tertiary)]">
+                {ffmpegInfo}
+              </div>
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={jobsOpen}
+                onClick={() => setJobsOpen(true)}
+                className={`${headerButtonClass} ${headerButtonIdle} px-4 text-[0.8rem] font-medium`}
+              >
+                Jobs
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            aria-pressed={wide}
+            aria-label="Wide layout"
+            title="Wide layout"
+            onClick={toggleWide}
+            className={`${headerButtonClass} w-[38px] ${
+              wide ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-300' : headerButtonIdle
+            }`}
           >
-            <path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4" />
-          </svg>
-        </button>
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4" />
+            </svg>
+          </button>
+        </div>
       }
     >
       <form
@@ -1137,7 +1171,20 @@ export default function CutterPanel({
           )}
         </div>
       </form>
-      {!wideActive && (
+      {wideActive ? (
+        <JobsDrawer open={jobsOpen} onClose={() => setJobsOpen(false)}>
+          <JobManager
+            variant="drawer"
+            activeJobId={jobId}
+            onLog={(msg) => onLog([...log, msg])}
+            onOpenJob={(job) => {
+              setJobsOpen(false)
+              void handleOpenJob(job)
+            }}
+            showBaseLabel={showBaseLabel}
+          />
+        </JobsDrawer>
+      ) : (
         <>
           <JobManager
             activeJobId={jobId}
@@ -1148,15 +1195,7 @@ export default function CutterPanel({
 
           <div className="mt-6 flex items-center justify-center">
             <div className="inline-flex items-center gap-3 rounded-full border border-white/6 bg-white/[0.03] px-5 py-2 text-[0.72rem] text-[var(--text-tertiary)]">
-              <span>ffmpeg {ffmpegVersionLabel(status, statusFailed)}</span>
-              {status?.ffmpeg_available && status.ffmpeg_build && (
-                <>
-                  <span className="text-white/10">·</span>
-                  <span>
-                    {status.ffmpeg_build === 'jellyfin' ? 'Jellyfin build' : 'Standard build'}
-                  </span>
-                </>
-              )}
+              {ffmpegInfo}
             </div>
           </div>
         </>
