@@ -118,6 +118,7 @@ export interface ProbeResult {
   display_aspect_ratio: string | null
   sample_rate: number
   needs_transcoding: boolean
+  needs_hls: boolean
   audio_streams: AudioStreamInfo[]
 }
 

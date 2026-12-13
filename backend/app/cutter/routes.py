@@ -41,7 +41,12 @@ from app.cutter.preview import (
     get_preview_status,
     start_background_transcode,
 )
-from app.cutter.probe import get_ffmpeg_info, needs_transcoding, probe_file
+from app.cutter.probe import (
+    get_ffmpeg_info,
+    needs_hls,
+    needs_transcoding,
+    probe_file,
+)
 from app.cutter.thumbnails import generate_thumbnail_strip, generate_thumbnail_strip_cached
 from app.cutter.waveform import generate_waveform
 
@@ -168,6 +173,7 @@ def cutter_probe(
             resolved,
             info.get("video_codec", "") or "",
         )
+        info["needs_hls"] = needs_hls(info)
 
         if job_id:
             with get_job_meta_lock(job_id):

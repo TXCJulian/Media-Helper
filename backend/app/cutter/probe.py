@@ -27,6 +27,7 @@ _PASSTHROUGH_CODECS = {
 # Subset of _PASSTHROUGH_CODECS that can be muxed into MP4 (used for previews)
 _MP4_AUDIO_PASSTHROUGH = {"aac", "mp3"}
 _BROWSER_VIDEO_CODECS = {"h264", "hevc", "h265", "vp8", "vp9", "av1"}
+_HDR_TRANSFERS = {"smpte2084", "arib-std-b67"}
 
 
 # File extensions browsers can play natively
@@ -241,6 +242,16 @@ def probe_file(filepath: str) -> dict:
     ]
     first_audio = audio_streams[0] if audio_streams else None
 
+    color_transfer = (video_stream.get("color_transfer") or "") if video_stream else ""
+    color_primaries = (
+        (video_stream.get("color_primaries") or "") if video_stream else ""
+    )
+    is_hdr = color_transfer in _HDR_TRANSFERS or color_primaries == "bt2020"
+    try:
+        start_time = float(fmt.get("start_time") or 0.0)
+    except (TypeError, ValueError):
+        start_time = 0.0
+
     info: dict = {
         "duration": float(fmt.get("duration", 0)),
         "video_codec": video_stream.get("codec_name") if video_stream else None,
@@ -266,8 +277,26 @@ def probe_file(filepath: str) -> dict:
             else None
         ),
         "audio_streams": audio_streams,
+        "color_transfer": color_transfer,
+        "color_primaries": color_primaries,
+        "is_hdr": is_hdr,
+        "start_time": start_time,
     }
     return info
+
+
+def needs_hls(info: dict) -> bool:
+    """Return True if the preview must go through HLS instead of direct play.
+
+    Based on codecs and HDR only; the container never counts.
+    """
+    vcodec = (info.get("video_codec") or "").lower()
+    if vcodec and vcodec not in _BROWSER_VIDEO_CODECS:
+        return True
+    for stream in info.get("audio_streams") or []:
+        if (stream.get("codec") or "").lower() not in _PASSTHROUGH_CODECS:
+            return True
+    return bool(info.get("is_hdr"))
 
 
 def needs_transcoding(

@@ -19,6 +19,7 @@ function probe(overrides: Partial<ProbeResult> = {}): ProbeResult {
     display_aspect_ratio: null,
     sample_rate: 48000,
     needs_transcoding: false,
+    needs_hls: false,
     audio_streams: [
       {
         index: 1,
