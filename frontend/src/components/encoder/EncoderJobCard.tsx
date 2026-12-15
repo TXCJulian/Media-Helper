@@ -1,9 +1,10 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import IconButton from '@/components/ui/IconButton'
 import StatusPill from '@/components/ui/StatusPill'
 import { InfoIcon, PlayIcon, TrashIcon } from '@/components/ui/icons'
 import { formatBytes, formatDuration, formatFactValue } from '@/components/encoder/mediaFacts'
 import { SOURCE_MEDIUM_STYLE, sourceMedium } from '@/components/encoder/sourceMedium'
+import { encoderJobLogUrl, fetchEncoderJobLog } from '@/lib/api'
 import { runtimeConfig } from '@/lib/runtimeConfig'
 import type { EncoderJob, EncoderJobStage } from '@/types'
 
@@ -78,6 +79,28 @@ export default function EncoderJobCard({
 }: Props) {
   const [showFacts, setShowFacts] = useState(false)
   const factsId = useId()
+  const [showLog, setShowLog] = useState(false)
+  const [log, setLog] = useState<string | null>(null)
+  const [logLoading, setLogLoading] = useState(false)
+  const [logError, setLogError] = useState<string | null>(null)
+  const logRequested = useRef(false)
+  const logId = useId()
+  const hasLog = (job.stage === 'done' || job.stage === 'failed') && job.has_log
+  const toggleLog = () => {
+    const next = !showLog
+    setShowLog(next)
+    if (!next || logRequested.current) return
+    logRequested.current = true
+    setLogLoading(true)
+    setLogError(null)
+    fetchEncoderJobLog(job.job_id)
+      .then(setLog)
+      .catch((err: unknown) => {
+        logRequested.current = false
+        setLogError(err instanceof Error ? err.message : 'Failed to load log')
+      })
+      .finally(() => setLogLoading(false))
+  }
   const terminal = TERMINAL_PILL[job.stage]
   const reviewLabel = REVIEW_LABEL[job.stage]
   const currentPosition = stagePosition(job.stage)
@@ -129,6 +152,19 @@ export default function EncoderJobCard({
               aria-expanded={showFacts}
               aria-controls={factsId}
               onClick={() => setShowFacts((visible) => !visible)}
+              className="rounded-md p-1.5 text-white/25 transition hover:bg-teal-500/10 hover:text-teal-300"
+            >
+              <InfoIcon />
+            </button>
+          )}
+          {hasLog && (
+            <button
+              type="button"
+              aria-label={showLog ? 'Hide encode log' : 'Show encode log'}
+              title={showLog ? 'Hide encode log' : 'Show encode log'}
+              aria-expanded={showLog}
+              aria-controls={logId}
+              onClick={toggleLog}
               className="rounded-md p-1.5 text-white/25 transition hover:bg-teal-500/10 hover:text-teal-300"
             >
               <InfoIcon />
@@ -265,6 +301,32 @@ export default function EncoderJobCard({
           >
             {JSON.stringify(job.facts, null, 2)}
           </pre>
+        </div>
+      )}
+
+      {showLog && hasLog && (
+        <div id={logId} className="mt-3 border-t border-white/6 pt-3">
+          {logLoading && (
+            <p className="text-[0.72rem] text-[var(--text-tertiary)]">Loading log…</p>
+          )}
+          {logError && <p className="text-[0.78rem] text-red-400">{logError}</p>}
+          {log !== null && (
+            <>
+              <pre
+                aria-label="Encode log"
+                className="max-h-96 w-full overflow-auto rounded-md bg-black/20 p-2 font-mono text-[0.64rem] text-[var(--text-tertiary)]"
+              >
+                {log}
+              </pre>
+              <a
+                href={encoderJobLogUrl(job.job_id)}
+                download
+                className="mt-2 inline-block text-[0.72rem] text-teal-300 hover:underline"
+              >
+                Download log
+              </a>
+            </>
+          )}
         </div>
       )}
 

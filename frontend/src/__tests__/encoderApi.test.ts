@@ -5,6 +5,8 @@ import {
   deleteEncoderPreset,
   fetchEncoderConfig,
   fetchEncoderHealth,
+  fetchEncoderJobLog,
+  encoderJobLogUrl,
   fetchEncoderJobs,
   fetchEncoderPreset,
   fetchEncoderPresets,
@@ -251,5 +253,20 @@ describe('encoder rule and job transport', () => {
     await expect(fetchEncoderRules()).resolves.toEqual({ rules: [], fallback: 'skip' })
     await expect(fetchEncoderJobs()).resolves.toEqual([])
     await expect(deleteEncoderJob('job')).resolves.toBeUndefined()
+  })
+})
+
+describe('encoder job log', () => {
+  it('fetchEncoderJobLog returns text', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('=== Attempt 1 ===\nline', { status: 200 }))
+      .mockResolvedValueOnce(jsonResponse({ code: 'log_not_found', reason: 'No log' }, 404))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(fetchEncoderJobLog('a b')).resolves.toBe('=== Attempt 1 ===\nline')
+    expect(String(fetchMock.mock.calls[0]![0])).toContain('/api/encoder/jobs/a%20b/log')
+    expect(fetchMock.mock.calls[0]![1].credentials).toBe('include')
+    await expect(fetchEncoderJobLog('x')).rejects.toThrow()
+    expect(encoderJobLogUrl('a b')).toContain('/api/encoder/jobs/a%20b/log')
   })
 })

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import * as api from '@/lib/api'
 import EncoderJobCard from '@/components/encoder/EncoderJobCard'
 import {
   formatAudioTracks,
@@ -28,6 +29,7 @@ function job(overrides: Partial<EncoderJob> = {}): EncoderJob {
     original_size: null,
     encoded_size: null,
     saved_bytes: null,
+    has_log: false,
     created_at: '2026-08-17T08:00:00Z',
     updated_at: '2026-08-17T08:01:00Z',
     ...overrides,
@@ -35,6 +37,58 @@ function job(overrides: Partial<EncoderJob> = {}): EncoderJob {
 }
 
 describe('EncoderJobCard', () => {
+  it('shows log toggle only for done/failed jobs with has_log', () => {
+    const props = { onApprove: vi.fn(), onDelete: vi.fn() }
+    const { rerender } = render(<EncoderJobCard job={job({ stage: 'done', has_log: true })} {...props} />)
+    expect(screen.getByRole('button', { name: 'Show encode log' })).toBeTruthy()
+    rerender(<EncoderJobCard job={job({ stage: 'failed', has_log: true })} {...props} />)
+    expect(screen.getByRole('button', { name: 'Show encode log' })).toBeTruthy()
+    rerender(<EncoderJobCard job={job({ stage: 'done', has_log: false })} {...props} />)
+    expect(screen.queryByRole('button', { name: 'Show encode log' })).toBeNull()
+    rerender(<EncoderJobCard job={job({ stage: 'encoding', has_log: true })} {...props} />)
+    expect(screen.queryByRole('button', { name: 'Show encode log' })).toBeNull()
+  })
+
+  it('fetches the log once and renders it', async () => {
+    const spy = vi.spyOn(api, 'fetchEncoderJobLog').mockResolvedValue('=== Attempt 1 (completed) ===\nok')
+    render(
+      <EncoderJobCard
+        job={job({ stage: 'done', has_log: true })}
+        onApprove={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+    const toggle = screen.getByRole('button', { name: 'Show encode log' })
+    fireEvent.click(toggle)
+    expect(screen.getByText('Loading log…')).toBeTruthy()
+    const pre = await screen.findByLabelText('Encode log')
+    expect(pre.textContent).toContain('=== Attempt 1 (completed) ===')
+    expect(screen.getByRole('button', { name: 'Hide encode log' }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('link', { name: 'Download log' }).getAttribute('href')).toBe(
+      api.encoderJobLogUrl('encode-1'),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Hide encode log' }))
+    expect(screen.queryByLabelText('Encode log')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show encode log' }))
+    expect(await screen.findByLabelText('Encode log')).toBeTruthy()
+    expect(spy).toHaveBeenCalledTimes(1)
+    spy.mockRestore()
+  })
+
+  it('shows the fetch error', async () => {
+    const spy = vi.spyOn(api, 'fetchEncoderJobLog').mockRejectedValue(new Error('Log not found'))
+    render(
+      <EncoderJobCard
+        job={job({ stage: 'failed', has_log: true })}
+        onApprove={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Show encode log' }))
+    await waitFor(() => expect(screen.getByText('Log not found')).toBeTruthy())
+    spy.mockRestore()
+  })
+
   it('updates remaining time and clears it when encoding ends', () => {
     const { rerender } = render(
       <EncoderJobCard job={job({ eta_seconds: 720 })} onApprove={vi.fn()} onDelete={vi.fn()} />,

@@ -343,6 +343,7 @@ export interface EncoderJob {
   encoded_size: number | null
   saved_bytes: number | null
   encode_seconds?: number | null
+  has_log: boolean
   created_at: string
   updated_at: string
 }
