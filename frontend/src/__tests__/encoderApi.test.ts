@@ -6,7 +6,6 @@ import {
   fetchEncoderConfig,
   fetchEncoderHealth,
   fetchEncoderJobLog,
-  encoderJobLogUrl,
   fetchEncoderJobs,
   fetchEncoderPreset,
   fetchEncoderPresets,
@@ -267,6 +266,5 @@ describe('encoder job log', () => {
     expect(String(fetchMock.mock.calls[0]![0])).toContain('/api/encoder/jobs/a%20b/log')
     expect(fetchMock.mock.calls[0]![1].credentials).toBe('include')
     await expect(fetchEncoderJobLog('x')).rejects.toThrow()
-    expect(encoderJobLogUrl('a b')).toContain('/api/encoder/jobs/a%20b/log')
   })
 })

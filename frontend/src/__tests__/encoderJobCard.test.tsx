@@ -50,6 +50,9 @@ describe('EncoderJobCard', () => {
   })
 
   it('fetches the log once and renders it', async () => {
+    const create = vi.fn(() => 'blob:log-1')
+    const revoke = vi.fn()
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke }))
     const spy = vi.spyOn(api, 'fetchEncoderJobLog').mockResolvedValue('=== Attempt 1 (completed) ===\nok')
     render(
       <EncoderJobCard
@@ -64,14 +67,15 @@ describe('EncoderJobCard', () => {
     const pre = await screen.findByLabelText('Encode log')
     expect(pre.textContent).toContain('=== Attempt 1 (completed) ===')
     expect(screen.getByRole('button', { name: 'Hide encode log' }).getAttribute('aria-expanded')).toBe('true')
-    expect(screen.getByRole('link', { name: 'Download log' }).getAttribute('href')).toBe(
-      api.encoderJobLogUrl('encode-1'),
-    )
+    const link = await screen.findByRole('link', { name: 'Download log' })
+    expect(link.getAttribute('href')).toBe('blob:log-1')
+    expect(link.getAttribute('download')).toBe('encode-encode-1.log')
     fireEvent.click(screen.getByRole('button', { name: 'Hide encode log' }))
     expect(screen.queryByLabelText('Encode log')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Show encode log' }))
     expect(await screen.findByLabelText('Encode log')).toBeTruthy()
     expect(spy).toHaveBeenCalledTimes(1)
+    expect(create).toHaveBeenCalledTimes(1)
     spy.mockRestore()
   })
 

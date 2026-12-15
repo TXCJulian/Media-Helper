@@ -1,10 +1,10 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import IconButton from '@/components/ui/IconButton'
 import StatusPill from '@/components/ui/StatusPill'
-import { InfoIcon, PlayIcon, TrashIcon } from '@/components/ui/icons'
+import { InfoIcon, LogIcon, PlayIcon, TrashIcon } from '@/components/ui/icons'
 import { formatBytes, formatDuration, formatFactValue } from '@/components/encoder/mediaFacts'
 import { SOURCE_MEDIUM_STYLE, sourceMedium } from '@/components/encoder/sourceMedium'
-import { encoderJobLogUrl, fetchEncoderJobLog } from '@/lib/api'
+import { fetchEncoderJobLog } from '@/lib/api'
 import { runtimeConfig } from '@/lib/runtimeConfig'
 import type { EncoderJob, EncoderJobStage } from '@/types'
 
@@ -85,6 +85,16 @@ export default function EncoderJobCard({
   const [logError, setLogError] = useState<string | null>(null)
   const logRequested = useRef(false)
   const logId = useId()
+  const [logUrl, setLogUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (log === null) {
+      setLogUrl(null)
+      return
+    }
+    const url = URL.createObjectURL(new Blob([log], { type: 'text/plain' }))
+    setLogUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [log])
   const hasLog = (job.stage === 'done' || job.stage === 'failed') && job.has_log
   const toggleLog = () => {
     const next = !showLog
@@ -167,7 +177,7 @@ export default function EncoderJobCard({
               onClick={toggleLog}
               className="rounded-md p-1.5 text-white/25 transition hover:bg-teal-500/10 hover:text-teal-300"
             >
-              <InfoIcon />
+              <LogIcon />
             </button>
           )}
           <>
@@ -319,8 +329,8 @@ export default function EncoderJobCard({
                 {log}
               </pre>
               <a
-                href={encoderJobLogUrl(job.job_id)}
-                download
+                href={logUrl ?? undefined}
+                download={`encode-${job.job_id}.log`}
                 className="mt-2 inline-block text-[0.72rem] text-teal-300 hover:underline"
               >
                 Download log
