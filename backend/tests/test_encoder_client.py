@@ -11,8 +11,9 @@ from app.encoder.client import (
 
 
 class _Response:
-    def __init__(self, status_code, payload=None, headers=None):
+    def __init__(self, status_code, payload=None, headers=None, text=""):
         self.status_code = status_code
+        self.text = text
         self._payload = payload if payload is not None else {}
         self.headers = headers or {}
 
@@ -195,3 +196,47 @@ def test_cancel_is_true_on_204_and_false_on_404(client, monkeypatch):
     assert client.cancel("abc") is True
     monkeypatch.setattr(client_mod.requests, "delete", lambda *a, **k: _Response(404))
     assert client.cancel("abc") is False
+
+
+def test_404_without_reason_gets_human_reason(client, monkeypatch):
+    monkeypatch.setattr(client_mod.requests, "get",
+                        lambda *a, **k: _Response(404, {"code": "job_not_found"}))
+    with pytest.raises(EncoderRejected) as exc:
+        client.poll("abc")
+    assert exc.value.reason == "Encoder has no record of this job"
+    monkeypatch.setattr(client_mod.requests, "get",
+                        lambda *a, **k: _Response(502, "<html>"))
+    with pytest.raises(EncoderRejected) as exc:
+        client.poll("abc")
+    assert exc.value.reason == "HTTP 502"
+
+
+def test_log_returns_text(client, monkeypatch):
+    seen = {}
+
+    def _get(url, **_k):
+        seen["url"] = url
+        return _Response(200, text="line1\nline2")
+
+    monkeypatch.setattr(client_mod.requests, "get", _get)
+    assert client.log("abc") == "line1\nline2"
+    assert seen["url"].endswith("/jobs/abc/log")
+
+
+@pytest.mark.parametrize("payload", [
+    {"code": "job_not_found", "reason": "No job abc"},
+    {"code": "log_not_found", "reason": "No log for job abc"},
+    {"code": "error", "reason": "Not Found"},
+])
+def test_log_404_returns_none(client, monkeypatch, payload):
+    monkeypatch.setattr(client_mod.requests, "get",
+                        lambda *a, **k: _Response(404, payload))
+    assert client.log("abc") is None
+
+
+def test_delete_404_is_false_not_error(client, monkeypatch):
+    monkeypatch.setattr(client_mod.requests, "delete",
+                        lambda *a, **k: _Response(404, {"code": "job_not_found"}))
+    assert client.delete("abc") is False
+    monkeypatch.setattr(client_mod.requests, "delete", lambda *a, **k: _Response(204))
+    assert client.delete("abc") is True
