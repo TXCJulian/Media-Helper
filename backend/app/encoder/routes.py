@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from app.core import config
 from app.encoder.client import EncoderClient
 from app.encoder.events import EventBroadcaster, job_to_payload
+from app.encoder.joblogs import JobLogs
 from app.encoder.presets import NamedPreset, PresetError, parse_document
 from app.encoder.probe import ProbeError, probe
 from app.encoder.queue import EncodeQueue
@@ -80,7 +81,10 @@ def get_store() -> EncoderStore:
     if _startup_failed:
         raise _startup_error()
     if _store is None:
-        _store = EncoderStore(config.ENCODER_DB)
+        _store = EncoderStore(
+            config.ENCODER_DB,
+            logs=JobLogs(f"{config.ENCODER_DATA_DIR}/logs"),
+        )
     return _store
 
 
