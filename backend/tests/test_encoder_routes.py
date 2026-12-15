@@ -1091,6 +1091,19 @@ def test_approving_an_encoder_unavailable_job_still_works(client):
     assert store.get_job(job.id).stage == "queued"
 
 
+def test_approve_resets_attempts(client):
+    """A human approving a job gives it a fresh budget of encoder losses."""
+    store = routes_mod.get_store()
+    job = store.create_job("/media3/Movies/z.mkv")
+    store.increment_attempts(job.id)
+    store.increment_attempts(job.id)
+    store.set_stage(job.id, "blocked", error="no gpu", error_code="encoder_unavailable")
+
+    r = client.post(f"/api/encoder/jobs/{job.id}/approve")
+    assert r.status_code == 200
+    assert store.get_job(job.id).attempts == 1
+
+
 # ---- Review item 1: FastAPI-native validation errors must use the flat ----
 # ---- {code, reason} envelope too, not just the ones routed through -------
 # ---- _error(). ------------------------------------------------------------

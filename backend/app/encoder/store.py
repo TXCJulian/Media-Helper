@@ -426,7 +426,7 @@ class EncoderStore:
             self._conn.commit()
         return cur.rowcount > 0
 
-    def set_remote_job(self, job_id: str, remote_job_id: str) -> None:
+    def set_remote_job(self, job_id: str, remote_job_id: str | None) -> None:
         self._update(job_id, remote_job_id=remote_job_id)
 
     def increment_attempts(self, job_id: str) -> int:

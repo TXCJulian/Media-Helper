@@ -965,6 +965,8 @@ def approve_job(job_id: str):
     except OSError:
         pass
 
+    # A human approving the job gives it a fresh budget of encoder losses.
+    store.reset_attempts(job_id)
     if not get_queue().enqueue_if_stage(job_id, {"pending", "blocked"}):
         current = store.get_job(job_id)
         stage = current.stage if current is not None else "missing"

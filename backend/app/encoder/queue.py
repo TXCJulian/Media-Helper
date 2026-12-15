@@ -25,7 +25,12 @@ from app.encoder.events import EventBroadcaster, job_to_payload
 from app.encoder.probe import ProbeError, probe
 from app.encoder.rules import SKIP, RuleError, evaluate
 from app.encoder.store import TERMINAL_STAGES, EncoderStore, Job, StoredPreset
-from app.encoder.swap import SwapError, purge_original, swap_in
+from app.encoder.swap import (
+    SwapError,
+    find_published_output,
+    purge_original,
+    swap_in,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +53,15 @@ _PROBE_RETRY_DELAY_SECONDS = 1.0
 # Codes/statuses meaning "the remote has no memory of this job at all", the
 # only condition under which a reattach may fall back to a fresh submit.
 _REMOTE_JOB_GONE_CODES = frozenset({"source_not_found_on_encoder", "job_not_found"})
+
+# Rejections of a poll meaning "the remote lost this job": a non-persistent
+# encoder forgot it (404 job_not_found), a persistent one reports it was
+# killed by a restart (interrupted). Either way it goes to `_remote_lost`.
+_REMOTE_JOB_LOST_CODES = frozenset({"job_not_found", "interrupted"})
+
+# Attempts start at 1 and grow by one before each resubmit; past this the
+# job fails instead (two resubmits, three attempts).
+_MAX_ATTEMPTS = 3
 
 
 def _encode_seconds(body: dict) -> int | None:
@@ -181,9 +195,14 @@ class EncodeQueue:
         - everything else (``queued``, ``encoding``): requeued normally.
           An ``encoding`` job keeps its ``remote_job_id`` in the store (the
           reset only touches `stage`), so ``_run`` will reattach to the
-          in-flight remote job instead of submitting a second one.
+          in-flight remote job instead of submitting a second one. Those go
+          first: their encode may already be finished, and a fresh job ahead
+          of them would keep the encoder busy while it waits to be collected.
         """
-        for job in self._store.reset_active_for_recovery():
+        jobs = self._store.reset_active_for_recovery()
+        # Stable sort: jobs with a remote id first, original order otherwise.
+        jobs.sort(key=lambda job: not job.remote_job_id)
+        for job in jobs:
             if job.stage == "swapping":
                 self._store.set_stage(
                     job.id,
@@ -598,7 +617,7 @@ class EncodeQueue:
             preset = self._lookup_preset(job_id, job.preset_name)
             if preset is None:
                 return
-            remote_id = self._reattach(job_id, job, preset)
+            remote_id = self._reattach(job_id, job)
             if remote_id is None:
                 return
         else:
@@ -648,17 +667,21 @@ class EncodeQueue:
 
         after = self._store.get_job(job_id)
         if after is not None and after.stage in ("done", "failed", "cancelled"):
-            self._collect(job_id, remote_id, self._collect_note(after))
+            # `_await_remote` may have resubmitted a lost job, so the remote
+            # id that produced this result is the stored one.
+            self._collect(
+                job_id, current.remote_job_id or remote_id, self._collect_note(after)
+            )
 
-    def _reattach(self, job_id: str, job: Job, preset) -> str | None:
+    def _reattach(self, job_id: str, job: Job) -> str | None:
         """Rejoin a job that already has a remote id instead of resubmitting.
 
-        Polls the existing remote id first. Only falls back to a fresh
-        submit if the remote reports it has no memory of that job at all
-        (a 404, or a ``source_not_found_on_encoder``-class rejection) --
-        anything else means the original encode might still be running or
-        might already be done, and either way a second submit would be
-        wrong.
+        Polls the existing remote id first. Only hands over to
+        ``_remote_lost`` (reuse a finished output, else resubmit) if the
+        remote reports it has no memory of that job at all (a 404, or a
+        ``source_not_found_on_encoder``-class rejection) -- anything else
+        means the original encode might still be running or might already
+        be done, and either way a second submit would be wrong.
         """
         remote_id = job.remote_job_id
         assert remote_id is not None
@@ -674,21 +697,7 @@ class EncodeQueue:
             if not gone:
                 self._fail(job_id, exc.reason, exc.code)
                 return None
-            with self._job_lock(job_id):
-                current = self._store.get_job(job_id)
-                if current is None or current.stage == "cancelled":
-                    return None
-                try:
-                    remote_id = self._client.submit(
-                        job.source_path, preset.body, preset.name
-                    )
-                except (EncoderRejected, EncoderUnreachable) as submit_exc:
-                    self._handle_dispatch_error(job_id, submit_exc)
-                    return None
-                self._store.set_remote_job(job_id, remote_id)
-                self._store.set_stage(job_id, "encoding")
-                self._publish(job_id)
-                return remote_id
+            return self._remote_lost(job_id, remote_id, exc.reason)
 
         with self._job_lock(job_id):
             current = self._store.get_job(job_id)
@@ -700,7 +709,11 @@ class EncodeQueue:
             return remote_id
 
     def _await_remote(self, job_id: str, remote_id: str) -> dict | None:
-        """Poll until the remote job is terminal. Returns its final body."""
+        """Poll until the remote job is terminal. Returns its final body.
+
+        A remote that lost the job goes through ``_remote_lost``; when that
+        resubmits, polling carries on against the new remote id.
+        """
         unreachable_since: float | None = None
         while not self._stopping.is_set():
             job = self._store.get_job(job_id)
@@ -744,10 +757,27 @@ class EncodeQueue:
                 time.sleep(self._poll_interval)
                 continue
             except EncoderRejected as exc:
+                if exc.status == 404 or exc.code in _REMOTE_JOB_LOST_CODES:
+                    new_id = self._remote_lost(job_id, remote_id, exc.reason)
+                    if new_id is None:
+                        return None
+                    remote_id = new_id
+                    unreachable_since = None
+                    continue
                 self._fail(job_id, exc.reason, exc.code)
                 return None
 
             unreachable_since = None
+            if body.get("status") == "failed" and body.get("error_code") == "interrupted":
+                # A persistent encoder's answer for a job a restart killed:
+                # lost, not failed.
+                new_id = self._remote_lost(
+                    job_id, remote_id, body.get("error") or "interrupted"
+                )
+                if new_id is None:
+                    return None
+                remote_id = new_id
+                continue
             progress = body.get("progress")
             if isinstance(progress, (int, float)):
                 with self._job_lock(job_id):
@@ -778,6 +808,81 @@ class EncodeQueue:
                 return None
             time.sleep(self._poll_interval)
         return None
+
+    def _remote_lost(self, job_id: str, remote_id: str, reason: str) -> str | None:
+        """The one path for "the encoder no longer has this job".
+
+        1. Its finished output is already published next to the source:
+           swap that in rather than encoding the film again.
+        2. Otherwise store whatever log the encoder still has for the
+           attempt, then resubmit -- at most ``_MAX_ATTEMPTS`` attempts in
+           all before the job fails.
+
+        Returns the new remote id the caller keeps polling, or None when
+        there is nothing left to poll (reused, failed, cancelled, requeued).
+        """
+        job = self._store.get_job(job_id)
+        if job is None or job.stage == "cancelled":
+            return None
+        logger.warning(
+            "Encoder lost remote job %s of %s (%s)", remote_id, job_id, reason
+        )
+
+        found = find_published_output(job.source_path, remote_id)
+        if found is not None:
+            logger.info("Reusing finished output %s for %s", found, job_id)
+            self._publish_result(job_id, job.source_path, {"output_path": found})
+            after = self._store.get_job(job_id)
+            if after is not None and after.stage in ("done", "failed", "cancelled"):
+                note = (
+                    "completed (reused finished output)"
+                    if after.stage == "done"
+                    else self._collect_note(after)
+                )
+                self._collect(job_id, remote_id, note)
+            return None
+
+        self._collect(job_id, remote_id, f"interrupted: {reason}")
+
+        attempts = self._store.increment_attempts(job_id)
+        if attempts > _MAX_ATTEMPTS:
+            self._fail(
+                job_id,
+                f"Encoder lost this job {_MAX_ATTEMPTS} times (last: {reason}). "
+                "See the log.",
+                "interrupted_repeatedly",
+            )
+            return None
+
+        preset = self._lookup_preset(job_id, job.preset_name)
+        if preset is None:
+            return None
+
+        with self._job_lock(job_id):
+            current = self._store.get_job(job_id)
+            if current is None or current.stage == "cancelled":
+                return None
+            try:
+                new_id = self._client.submit(
+                    job.source_path, preset.body, preset.name
+                )
+            except (EncoderRejected, EncoderUnreachable) as submit_exc:
+                # Drop the lost id: a requeued job must take the fresh-submit
+                # path, not reattach to it and count this loss a second time.
+                self._store.set_remote_job(job_id, None)
+                self._handle_dispatch_error(job_id, submit_exc)
+                return None
+            logger.info(
+                "Resubmitted %s as remote job %s (attempt %d)",
+                job_id,
+                new_id,
+                attempts,
+            )
+            self._store.set_remote_job(job_id, new_id)
+            self._store.set_progress(job_id, 0.0)
+            self._store.set_stage(job_id, "encoding")
+            self._publish(job_id)
+            return new_id
 
     def _publish_result(self, job_id: str, source_path: str, body: dict) -> None:
         with self._job_lock(job_id):
@@ -931,25 +1036,35 @@ class EncodeQueue:
             self._collect(job.id, job.remote_job_id, self._collect_note(job))
 
     def _collect(
-        self, job_id: str, remote_id: str, note: str, _logged: bool = False
+        self,
+        job_id: str,
+        remote_id: str,
+        note: str,
+        _logged: bool = False,
+        _attempt: int | None = None,
     ) -> None:
         """Pull the remote job's log, store it, then release the remote job.
 
         Never changes the job's stage: an unreachable encoder only schedules
-        a retry. Works for any attempt, terminal or not.
+        a retry. Works for any attempt, terminal or not. The attempt number
+        is read on the first call and carried through retries, so a section
+        keeps the attempt it belongs to even after a resubmit bumped it.
         """
         appended = _logged
+        attempt = _attempt
         try:
             if not _logged:
                 job = self._store.get_job(job_id)
                 if job is None:
                     return
+                if attempt is None:
+                    attempt = job.attempts
                 text = self._client.log(remote_id)
                 if text is None:
                     text = "(log not available from this encoder)"
                 logs = self._store.logs
                 if logs is not None:
-                    logs.append_attempt(job_id, job.attempts, note, text)
+                    logs.append_attempt(job_id, attempt, note, text)
                     if self._store.get_job(job_id) is None:
                         # Deleted while we were fetching: nothing will ever
                         # clean this file up, so do it here.
@@ -964,7 +1079,7 @@ class EncodeQueue:
             logged = appended
             self._schedule_timer(
                 self._poll_interval * 30,
-                lambda: self._collect(job_id, remote_id, note, logged),
+                lambda: self._collect(job_id, remote_id, note, logged, attempt),
                 "encoder-collect-retry",
             )
         except Exception:
