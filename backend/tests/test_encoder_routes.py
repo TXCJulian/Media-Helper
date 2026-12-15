@@ -1727,3 +1727,56 @@ def test_delete_terminal_jobs_succeeds_without_spurious_cancel(client, tmp_path)
         event = sub.get_nowait()
         assert event == {"type": "deleted", "job_id": job.id}
 
+
+
+# ---- Job log endpoint ----
+
+
+def _attach_job_logs(tmp_path):
+    from app.encoder.joblogs import JobLogs
+
+    store = routes_mod.get_store()
+    store.logs = JobLogs(str(tmp_path / "logs"))
+    return store
+
+
+def test_job_log_returns_text(client, tmp_path):
+    store = _attach_job_logs(tmp_path)
+    job = store.create_job(str(tmp_path / "movie.mkv"))
+    store.logs.append_attempt(job.id, 1, "done", "encoding finished ok")
+
+    response = client.get(f"/api/encoder/jobs/{job.id}/log")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")
+    assert "=== Attempt 1 (done) ===" in response.text
+    assert "encoding finished ok" in response.text
+
+
+def test_job_log_404_when_missing(client, tmp_path):
+    store = _attach_job_logs(tmp_path)
+
+    unknown = client.get("/api/encoder/jobs/nope/log")
+    assert unknown.status_code == 404
+    assert unknown.json()["code"] == "job_not_found"
+    assert unknown.json()["reason"] == "No job 'nope'"
+
+    job = store.create_job(str(tmp_path / "no-log.mkv"))
+    missing = client.get(f"/api/encoder/jobs/{job.id}/log")
+    assert missing.status_code == 404
+    assert missing.json()["code"] == "log_not_found"
+    assert missing.json()["reason"] == f"No log for job {job.id!r}"
+
+
+def test_job_payload_has_log_flag(client, tmp_path):
+    store = _attach_job_logs(tmp_path)
+    job = store.create_job(str(tmp_path / "flagged.mkv"))
+    store.set_stage(job.id, "done")
+
+    def has_log():
+        rows = client.get("/api/encoder/jobs").json()
+        return next(j["has_log"] for j in rows if j["job_id"] == job.id)
+
+    assert has_log() is False
+    store.logs.append_attempt(job.id, 1, "done", "log body")
+    assert has_log() is True

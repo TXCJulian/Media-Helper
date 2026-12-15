@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import APIRouter, FastAPI, Query, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 
 from app.core import config
@@ -974,6 +974,17 @@ def approve_job(job_id: str):
             409, "not_awaiting_approval", f"Job is {stage}, not awaiting approval"
         )
     return {"stage": "queued"}
+
+
+@router.get("/jobs/{job_id}/log", response_model=None)
+def get_job_log(job_id: str):
+    store = get_store()
+    if store.get_job(job_id) is None:
+        return _error(404, "job_not_found", f"No job {job_id!r}")
+    text = store.logs.read(job_id) if store.logs is not None else None
+    if text is None:
+        return _error(404, "log_not_found", f"No log for job {job_id!r}")
+    return PlainTextResponse(text)
 
 
 @router.delete("/jobs/{job_id}", status_code=204, response_model=None)
