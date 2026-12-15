@@ -4,6 +4,7 @@ import time
 import pytest
 
 from app.encoder.client import EncoderRejected, EncoderUnreachable
+from app.encoder.joblogs import JobLogs
 from app.encoder.events import EventBroadcaster, job_to_payload
 from app.encoder.presets import NamedPreset
 from app.encoder.queue import EncodeQueue
@@ -18,6 +19,11 @@ class FakeClient:
         self.submitted = []
         self.polls = []
         self.cancels = []
+        self.calls = []
+        self.log_text = "hb log"
+        self.log_error = None
+        self.delete_error = None
+        self.on_log = None
         self.submit_error = None
         self.submit_attempts = 0
         self.terminal = {"status": "completed", "progress": 100.0,
@@ -36,6 +42,20 @@ class FakeClient:
 
     def cancel(self, remote_job_id):
         self.cancels.append(remote_job_id)
+        return True
+
+    def log(self, remote_job_id):
+        self.calls.append(("log", remote_job_id))
+        if self.on_log:
+            self.on_log()
+        if self.log_error:
+            raise self.log_error
+        return self.log_text
+
+    def delete(self, remote_job_id):
+        self.calls.append(("delete", remote_job_id))
+        if self.delete_error:
+            raise self.delete_error
         return True
 
 
@@ -870,3 +890,139 @@ def test_cancel_racing_remote_rejected_response_retains_cancelled(env):
     q._handle_dispatch_error(job.id, exc)
 
     assert store.get_job(job.id).stage == "cancelled"
+
+
+# ---- log collection ----------------------------------------------------
+
+
+def _with_logs(env, tmp_path):
+    store = env[0]
+    store.logs = JobLogs(str(tmp_path / "logs"))
+    return store
+
+
+def test_completed_job_log_is_collected_then_remote_deleted(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    client = env[1]
+    fetched = _run_to_done(env)
+    _wait(lambda: store.get_job(fetched.id).log_collected_remote_id == "remote-1")
+    assert client.calls == [("log", "remote-1"), ("delete", "remote-1")]
+    text = store.logs.read(fetched.id)
+    assert "=== Attempt 1 (completed) ===" in text
+    assert "hb log" in text
+    assert store.get_job(fetched.id).stage == "done"
+
+
+def test_failed_job_log_is_collected(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    client.terminal = {"status": "failed", "error": "boom"}
+    q = _queue(store, client)
+    job = store.create_job(str(source))
+    q.plan(job.id)
+    q.start()
+    try:
+        _wait(lambda: store.get_job(job.id).log_collected_remote_id == "remote-1")
+    finally:
+        q.stop()
+    assert store.get_job(job.id).stage == "failed"
+    assert "=== Attempt 1 (failed: boom) ===" in store.logs.read(job.id)
+    assert client.calls == [("log", "remote-1"), ("delete", "remote-1")]
+
+
+def test_log_404_writes_note_and_still_deletes(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    client = env[1]
+    client.log_text = None
+    fetched = _run_to_done(env)
+    _wait(lambda: store.get_job(fetched.id).log_collected_remote_id == "remote-1")
+    assert "(log not available from this encoder)" in store.logs.read(fetched.id)
+    assert ("delete", "remote-1") in client.calls
+
+
+def test_unreachable_encoder_does_not_change_outcome_and_retries(env, tmp_path, monkeypatch):
+    store = _with_logs(env, tmp_path)
+    client = env[1]
+    client.log_error = EncoderUnreachable("down")
+    import app.encoder.queue as queue_mod
+    delays = []
+    real = queue_mod.threading.Timer
+
+    def fast_timer(delay, fn):
+        delays.append(delay)
+        return real(0.05, fn)
+
+    monkeypatch.setattr(queue_mod.threading, "Timer", fast_timer)
+    encoded = env[2] / ".hbenc-remote-1.mkv"
+    encoded.write_bytes(b"E" * 1024)
+    client.terminal = {"status": "completed", "progress": 100.0,
+                       "output_path": str(encoded)}
+    q = _queue(store, client)
+    job = store.create_job(str(env[3]))
+    q.plan(job.id)
+    q.start()
+    try:
+        _wait(lambda: store.get_job(job.id).stage == "done")
+        _wait(lambda: delays != [])
+        assert store.get_job(job.id).log_collected_remote_id is None
+        assert delays[0] == pytest.approx(0.01 * 30)
+        client.log_error = None
+        _wait(lambda: store.get_job(job.id).log_collected_remote_id == "remote-1")
+    finally:
+        q.stop()
+    assert store.get_job(job.id).stage == "done"
+    assert store.logs.read(job.id).count("=== Attempt 1") == 1
+
+
+def test_recover_collects_uncollected_terminal_jobs(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-9")
+    store.set_stage(job.id, "failed", error="bad", error_code="encode_failed")
+    q = _queue(store, client)
+    q.recover()
+    try:
+        _wait(lambda: store.get_job(job.id).log_collected_remote_id == "remote-9")
+    finally:
+        q.stop()
+    assert "=== Attempt 1 (failed: bad) ===" in store.logs.read(job.id)
+    assert client.calls == [("log", "remote-9"), ("delete", "remote-9")]
+
+
+def test_recover_does_not_block_on_unreachable_encoder(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-9")
+    store.set_stage(job.id, "done")
+    client.log_error = EncoderUnreachable("down")
+    q = _queue(store, client)
+    q.recover()
+    q.stop()
+    assert store.get_job(job.id).stage == "done"
+
+
+def test_job_deleted_during_collect_leaves_no_log_file(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "done")
+    q = _queue(store, client)
+    client.on_log = lambda: store.delete_job(job.id)
+    q._collect(job.id, "remote-1", "completed")
+    assert not store.logs.exists(job.id)
+    assert ("delete", "remote-1") not in client.calls
+
+
+def test_collect_without_log_store_still_releases_remote(env):
+    store, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "encoding")
+    q = _queue(store, client)
+    q._collect(job.id, "remote-1", "interrupted: lost")
+    assert ("delete", "remote-1") in client.calls
+    assert store.get_job(job.id).log_collected_remote_id == "remote-1"
+    assert store.get_job(job.id).stage == "encoding"

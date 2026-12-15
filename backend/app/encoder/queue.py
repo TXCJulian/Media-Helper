@@ -201,6 +201,13 @@ class EncodeQueue:
             logger.info("Resuming interrupted encode job %s", job.id)
             self.enqueue(job.id)
 
+        # Release remote jobs whose results were published (or failed) but
+        # whose log was never pulled, e.g. because this service went down
+        # right as the encode finished. Deferred to a tracked timer so an
+        # unreachable encoder cannot block startup.
+        if self._store.uncollected_terminal_jobs():
+            self._schedule_timer(0.0, self._collect_pending, "encoder-collect")
+
     def enqueue(self, job_id: str) -> None:
         self._store.set_stage(job_id, "queued")
         self._publish(job_id)
@@ -639,6 +646,10 @@ class EncodeQueue:
 
         self._publish_result(job_id, current.source_path, result)
 
+        after = self._store.get_job(job_id)
+        if after is not None and after.stage in ("done", "failed", "cancelled"):
+            self._collect(job_id, remote_id, self._collect_note(after))
+
     def _reattach(self, job_id: str, job: Job, preset) -> str | None:
         """Rejoin a job that already has a remote id instead of resubmitting.
 
@@ -757,8 +768,12 @@ class EncodeQueue:
             if status == "completed":
                 return body
             if status in {"failed", "cancelled"}:
-                self._fail(
-                    job_id, body.get("error") or f"Encode {status}", "encode_failed"
+                error = body.get("error") or f"Encode {status}"
+                self._fail(job_id, error, "encode_failed")
+                self._collect(
+                    job_id,
+                    remote_id,
+                    "cancelled" if status == "cancelled" else f"failed: {error}",
                 )
                 return None
             time.sleep(self._poll_interval)
@@ -876,21 +891,84 @@ class EncodeQueue:
         the queue -- in tests it fires after the store has been closed; in
         production it requeues onto a dispatcher no longer reading anything.
         """
+        self._schedule_timer(
+            delay, lambda: self._queue.put(job_id), "encoder-requeue"
+        )
+
+    def _schedule_timer(self, delay: float, fn, name: str) -> None:
+        """Run *fn* after *delay* on a timer that :meth:`stop` can cancel."""
         holder: list[threading.Timer] = []
 
         def _fire() -> None:
             with self._timers_lock:
                 if holder:
                     self._timers.discard(holder[0])
-            self._queue.put(job_id)
+            if not self._stopping.is_set():
+                fn()
 
         timer = threading.Timer(max(delay, 0.0), _fire)
         timer.daemon = True
-        timer.name = "encoder-requeue"
+        timer.name = name
         holder.append(timer)
         with self._timers_lock:
             self._timers.add(timer)
         timer.start()
+
+    # ---- log collection --------------------------------------------------
+
+    @staticmethod
+    def _collect_note(job: Job) -> str:
+        if job.stage == "done":
+            return "completed"
+        if job.stage == "cancelled":
+            return "cancelled"
+        return f"failed: {job.error}"
+
+    def _collect_pending(self) -> None:
+        for job in self._store.uncollected_terminal_jobs():
+            if self._stopping.is_set():
+                return
+            self._collect(job.id, job.remote_job_id, self._collect_note(job))
+
+    def _collect(
+        self, job_id: str, remote_id: str, note: str, _logged: bool = False
+    ) -> None:
+        """Pull the remote job's log, store it, then release the remote job.
+
+        Never changes the job's stage: an unreachable encoder only schedules
+        a retry. Works for any attempt, terminal or not.
+        """
+        appended = _logged
+        try:
+            if not _logged:
+                job = self._store.get_job(job_id)
+                if job is None:
+                    return
+                text = self._client.log(remote_id)
+                if text is None:
+                    text = "(log not available from this encoder)"
+                logs = self._store.logs
+                if logs is not None:
+                    logs.append_attempt(job_id, job.attempts, note, text)
+                    if self._store.get_job(job_id) is None:
+                        # Deleted while we were fetching: nothing will ever
+                        # clean this file up, so do it here.
+                        logs.delete(job_id)
+                        return
+                appended = True
+            self._client.delete(remote_id)
+            self._store.mark_log_collected(job_id, remote_id)
+        except EncoderUnreachable:
+            logger.info("Encoder unreachable collecting log for %s; retrying", job_id)
+            # If the log was already stored, only the release needs repeating.
+            logged = appended
+            self._schedule_timer(
+                self._poll_interval * 30,
+                lambda: self._collect(job_id, remote_id, note, logged),
+                "encoder-collect-retry",
+            )
+        except Exception:
+            logger.exception("Could not collect the log of job %s", job_id)
 
     def _fail(self, job_id: str, error: str, code: str) -> None:
         with self._job_lock(job_id):
