@@ -1104,6 +1104,18 @@ def test_approve_resets_attempts(client):
     assert store.get_job(job.id).attempts == 1
 
 
+def test_approve_on_encoding_job_keeps_attempts(client):
+    """A stale approve must not reset the loss counter of a job in flight."""
+    store = routes_mod.get_store()
+    job = store.create_job("/media3/Movies/w.mkv")
+    store.increment_attempts(job.id)
+    store.set_stage(job.id, "encoding")
+
+    r = client.post(f"/api/encoder/jobs/{job.id}/approve")
+    assert r.status_code == 409
+    assert store.get_job(job.id).attempts == 2
+
+
 # ---- Review item 1: FastAPI-native validation errors must use the flat ----
 # ---- {code, reason} envelope too, not just the ones routed through -------
 # ---- _error(). ------------------------------------------------------------
@@ -1526,9 +1538,9 @@ def test_approve_does_not_resurrect_a_job_transitioned_for_recovery(
     encoder_queue = routes_mod.get_queue()
     original = encoder_queue.enqueue_if_stage
 
-    def recover_before_claim(job_id, allowed_stages):
+    def recover_before_claim(job_id, allowed_stages, **kwargs):
         assert store.cancel_blocked_for_reprocess(job_id)
-        return original(job_id, allowed_stages)
+        return original(job_id, allowed_stages, **kwargs)
 
     monkeypatch.setattr(encoder_queue, "enqueue_if_stage", recover_before_claim)
 

@@ -1016,6 +1016,75 @@ def test_job_deleted_during_collect_leaves_no_log_file(env, tmp_path):
     assert ("delete", "remote-1") not in client.calls
 
 
+def test_collect_publishes_job_after_log_is_stored(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "done")
+    q = _queue(store, client)
+    received = q.events.subscribe()
+    q._collect(job.id, "remote-1", "completed")
+    payloads = [received.get_nowait() for _ in range(received.qsize())]
+    assert payloads and payloads[-1]["has_log"] is True
+
+
+def test_collect_job_gone_writes_no_log_and_marks_collected(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "done")
+    client.log_error = EncoderRejected("job_not_found", "No job", 404)
+    q = _queue(store, client)
+    q._collect(job.id, "remote-1", "completed")
+    assert not store.logs.exists(job.id)
+    assert store.get_job(job.id).log_collected_remote_id == "remote-1"
+    assert store.uncollected_terminal_jobs() == []
+
+
+def test_old_encoder_without_log_route_still_writes_note(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "done")
+    client.log_text = None
+    q = _queue(store, client)
+    q._collect(job.id, "remote-1", "completed")
+    assert "(log not available from this encoder)" in store.logs.read(job.id)
+
+
+def test_recovery_scan_of_historical_rows_creates_no_logs(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-9")
+    store.set_stage(job.id, "done")
+    client.log_error = EncoderRejected("job_not_found", "No job", 404)
+    q = _queue(store, client)
+    q.recover()
+    try:
+        _wait(lambda: store.get_job(job.id).log_collected_remote_id == "remote-9")
+    finally:
+        q.stop()
+    assert not store.logs.exists(job.id)
+
+
+def test_failed_note_is_one_line(env):
+    store, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_stage(
+        job.id, "failed",
+        error="\n".join(f"line {i}" for i in range(20)) + "\n\n", error_code="encode_failed",
+    )
+    note = EncodeQueue._collect_note(store.get_job(job.id))
+    assert "\n" not in note
+    assert note == "failed: line 19"
+    long = EncodeQueue._failed_summary("x" * 500)
+    assert len(long) <= 140 and "\n" not in long
+
+
 def test_collect_without_log_store_still_releases_remote(env):
     store, client, _, source, _ = env
     job = store.create_job(str(source))

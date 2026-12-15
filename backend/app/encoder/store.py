@@ -407,9 +407,16 @@ class EncoderStore:
         return cur.rowcount > 0
 
     def transition_stage(
-        self, job_id: str, allowed_stages: Iterable[str], stage: str
+        self,
+        job_id: str,
+        allowed_stages: Iterable[str],
+        stage: str,
+        reset_attempts: bool = False,
     ) -> bool:
-        """Atomically move a job only if it is still in an allowed stage."""
+        """Atomically move a job only if it is still in an allowed stage.
+
+        With *reset_attempts* the loss counter goes back to 1 in the same
+        UPDATE, so a rejected transition never touches it."""
         if stage not in STAGES:
             raise ValueError(f"Unknown stage: {stage}")
         allowed = tuple(allowed_stages)
@@ -419,6 +426,7 @@ class EncoderStore:
         with self._lock:
             cur = self._conn.execute(
                 f"UPDATE jobs SET stage = ?, error = NULL, error_code = NULL, "
+                f"{'attempts = 1, ' if reset_attempts else ''}"
                 f"updated_at = datetime('now') WHERE id = ? "
                 f"AND stage IN ({placeholders})",
                 (stage, job_id, *allowed),

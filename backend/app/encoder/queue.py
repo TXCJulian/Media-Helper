@@ -232,9 +232,13 @@ class EncodeQueue:
         self._publish(job_id)
         self._queue.put(job_id)
 
-    def enqueue_if_stage(self, job_id: str, allowed_stages: set[str]) -> bool:
+    def enqueue_if_stage(
+        self, job_id: str, allowed_stages: set[str], reset_attempts: bool = False
+    ) -> bool:
         """Atomically enqueue only while an approval-stage claim is still valid."""
-        if not self._store.transition_stage(job_id, allowed_stages, "queued"):
+        if not self._store.transition_stage(
+            job_id, allowed_stages, "queued", reset_attempts=reset_attempts
+        ):
             return False
         self._publish(job_id)
         self._queue.put(job_id)
@@ -803,7 +807,9 @@ class EncodeQueue:
                 self._collect(
                     job_id,
                     remote_id,
-                    "cancelled" if status == "cancelled" else f"failed: {error}",
+                    "cancelled"
+                    if status == "cancelled"
+                    else f"failed: {self._failed_summary(error)}",
                 )
                 return None
             time.sleep(self._poll_interval)
@@ -1027,7 +1033,15 @@ class EncodeQueue:
             return "completed"
         if job.stage == "cancelled":
             return "cancelled"
-        return f"failed: {job.error}"
+        return f"failed: {EncodeQueue._failed_summary(job.error)}"
+
+    @staticmethod
+    def _failed_summary(error: str | None, limit: int = 120) -> str:
+        """One line for a section header: the last non-empty line, truncated.
+        The full tail is in the log that follows."""
+        lines = [ln.strip() for ln in (error or "").splitlines() if ln.strip()]
+        line = lines[-1] if lines else "unknown error"
+        return line if len(line) <= limit else line[: limit - 3] + "..."
 
     def _collect_pending(self) -> None:
         for job in self._store.uncollected_terminal_jobs():
@@ -1059,7 +1073,15 @@ class EncodeQueue:
                     return
                 if attempt is None:
                     attempt = job.attempts
-                text = self._client.log(remote_id)
+                try:
+                    text = self._client.log(remote_id)
+                except EncoderRejected as exc:
+                    if exc.status == 404 and exc.code == "job_not_found":
+                        # The encoder no longer has the job: nothing to
+                        # collect or release. No placeholder log.
+                        self._store.mark_log_collected(job_id, remote_id)
+                        return
+                    raise
                 if text is None:
                     text = "(log not available from this encoder)"
                 logs = self._store.logs
@@ -1070,6 +1092,7 @@ class EncodeQueue:
                         # clean this file up, so do it here.
                         logs.delete(job_id)
                         return
+                    self._publish(job_id)
                 appended = True
             self._client.delete(remote_id)
             self._store.mark_log_collected(job_id, remote_id)

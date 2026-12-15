@@ -725,3 +725,24 @@ def test_purge_expired_removes_logs(tmp_path):
         assert logs.exists(keep.id)
     finally:
         s.close()
+
+
+def test_transition_stage_resets_attempts_only_when_it_applies(tmp_path):
+    from app.encoder.store import EncoderStore
+
+    store = EncoderStore(str(tmp_path / "t.db"))
+    try:
+        job = store.create_job("/m/a.mkv")
+        store.increment_attempts(job.id)
+        store.set_stage(job.id, "encoding")
+        assert not store.transition_stage(
+            job.id, {"pending", "blocked"}, "queued", reset_attempts=True
+        )
+        assert store.get_job(job.id).attempts == 2
+        store.set_stage(job.id, "blocked")
+        assert store.transition_stage(
+            job.id, {"pending", "blocked"}, "queued", reset_attempts=True
+        )
+        assert store.get_job(job.id).attempts == 1
+    finally:
+        store.close()

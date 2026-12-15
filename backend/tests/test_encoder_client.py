@@ -223,8 +223,18 @@ def test_log_returns_text(client, monkeypatch):
     assert seen["url"].endswith("/jobs/abc/log")
 
 
+def test_log_job_not_found_raises(client, monkeypatch):
+    """A gone job is not the same as an older encoder without /log."""
+    monkeypatch.setattr(
+        client_mod.requests, "get",
+        lambda *a, **k: _Response(404, {"code": "job_not_found", "reason": "No job abc"}),
+    )
+    with pytest.raises(EncoderRejected) as exc:
+        client.log("abc")
+    assert exc.value.code == "job_not_found"
+
+
 @pytest.mark.parametrize("payload", [
-    {"code": "job_not_found", "reason": "No job abc"},
     {"code": "log_not_found", "reason": "No log for job abc"},
     {"code": "error", "reason": "Not Found"},
 ])
