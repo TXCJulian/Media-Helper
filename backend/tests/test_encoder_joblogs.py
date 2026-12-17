@@ -32,3 +32,34 @@ def test_has_remote_section_matches_only_that_remote_id(tmp_path):
     assert logs.has_remote_section("j1", "abc")
     assert not logs.has_remote_section("j1", "ab")
     assert not logs.has_remote_section("j2", "abc")
+
+
+def test_path_rejects_ids_that_escape_the_log_dir(tmp_path):
+    import pytest
+
+    logs = JobLogs(str(tmp_path / "logs"))
+    for bad in ("", ".", "..", "../x", "a/b", "/etc/passwd"):
+        with pytest.raises(ValueError):
+            logs.path(bad)
+        assert logs.read(bad) is None
+        logs.delete(bad)  # no-op, never raises
+
+
+def test_path_rejects_log_symlinked_outside_the_dir(tmp_path):
+    import os
+
+    import pytest
+
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep me")
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    try:
+        os.symlink(outside, log_dir / "j1.log")
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks not available")
+    logs = JobLogs(str(log_dir))
+    with pytest.raises(ValueError):
+        logs.path("j1")
+    logs.delete("j1")
+    assert outside.read_text() == "keep me"

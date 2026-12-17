@@ -19,7 +19,13 @@ class JobLogs:
     def path(self, job_id: str) -> str:
         if not job_id or job_id != os.path.basename(job_id) or job_id in (".", ".."):
             raise ValueError(f"Invalid job id: {job_id!r}")
-        return os.path.join(self._dir, f"{job_id}.log")
+        # Containment check on the resolved path (also what CodeQL's
+        # path-injection query recognises as a sanitiser).
+        root = os.path.realpath(self._dir)
+        path = os.path.realpath(os.path.join(root, f"{job_id}.log"))
+        if not path.startswith(root + os.sep):
+            raise ValueError(f"Invalid job id: {job_id!r}")
+        return path
 
     def exists(self, job_id: str) -> bool:
         try:
