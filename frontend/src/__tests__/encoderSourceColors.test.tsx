@@ -20,6 +20,7 @@ function job(facts: Record<string, unknown>): EncoderJob {
     original_size: null,
     encoded_size: null,
     saved_bytes: null,
+    has_log: false,
     created_at: '2026-08-17T08:00:00Z',
     updated_at: '2026-08-17T08:01:00Z',
   }

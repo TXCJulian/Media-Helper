@@ -19,6 +19,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.encoder.joblogs import JobLogs
 from app.encoder.presets import NamedPreset
 from app.encoder.rules import Condition, Rule
 from app.encoder.swap import purge_original
@@ -64,6 +65,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     original_size        INTEGER,
     encoded_size         INTEGER,
     encode_seconds       INTEGER,
+    attempts             INTEGER NOT NULL DEFAULT 1,
+    log_collected_remote_id TEXT,
     original_kept_path   TEXT,
     original_expires_at  REAL,
     created_at           TEXT NOT NULL DEFAULT (datetime('now')),
@@ -143,6 +146,12 @@ class Job:
     original_expires_at: float | None = None
     created_at: str = ""
     updated_at: str = ""
+    # Encode attempts so far (1 = first); drives the log section headers.
+    attempts: int = 1
+    # Remote job id whose log has already been pulled from the encoder.
+    log_collected_remote_id: str | None = None
+    # Filled in by the store when a log file exists; not a column.
+    has_log: bool = False
 
 
 @dataclass(frozen=True)
@@ -155,7 +164,8 @@ class StoredPreset:
 
 
 class EncoderStore:
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, logs: JobLogs | None = None) -> None:
+        self.logs = logs
         directory = os.path.dirname(path)
         if directory:
             os.makedirs(directory, exist_ok=True)
@@ -169,6 +179,14 @@ class EncoderStore:
                 self._conn.execute("ALTER TABLE jobs ADD COLUMN eta_seconds INTEGER")
             if "encode_seconds" not in columns:
                 self._conn.execute("ALTER TABLE jobs ADD COLUMN encode_seconds INTEGER")
+            if "attempts" not in columns:
+                self._conn.execute(
+                    "ALTER TABLE jobs ADD COLUMN attempts INTEGER NOT NULL DEFAULT 1"
+                )
+            if "log_collected_remote_id" not in columns:
+                self._conn.execute(
+                    "ALTER TABLE jobs ADD COLUMN log_collected_remote_id TEXT"
+                )
             # Estimates are live telemetry; restart must not resurrect stale ones.
             self._conn.execute(
                 "UPDATE jobs SET eta_seconds = NULL WHERE eta_seconds IS NOT NULL"
@@ -184,6 +202,12 @@ class EncoderStore:
                     self._conn.execute("VACUUM")
             except sqlite3.Error:
                 logger.warning("VACUUM after skipped-row dedupe failed", exc_info=True)
+
+    def _to_job(self, row: sqlite3.Row) -> Job:
+        job = _to_job_row(row)
+        if self.logs is not None:
+            job.has_log = self.logs.exists(job.id)
+        return job
 
     def close(self) -> None:
         with self._lock:
@@ -238,21 +262,21 @@ class EncoderStore:
             row = self._conn.execute(
                 "SELECT * FROM jobs WHERE id = ?", (job_id,)
             ).fetchone()
-        return _to_job(row)  # type: ignore[return-value]
+        return self._to_job(row)  # type: ignore[arg-type]
 
     def get_job(self, job_id: str) -> Job | None:
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM jobs WHERE id = ?", (job_id,)
             ).fetchone()
-        return _to_job(row) if row else None
+        return self._to_job(row) if row else None
 
     def list_jobs(self, limit: int = 200) -> list[Job]:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,)
             ).fetchall()
-        return [_to_job(r) for r in rows]
+        return [self._to_job(r) for r in rows]
 
     def list_display_jobs(self, history_limit: int = 200) -> list[Job]:
         """Jobs the GUI shows: every active job plus recent visible history.
@@ -283,7 +307,7 @@ class EncoderStore:
                 f") ORDER BY created_at DESC, _rid DESC",
                 (*TERMINAL_STAGES, *history, history_limit),
             ).fetchall()
-        return [_to_job(r) for r in rows]
+        return [self._to_job(r) for r in rows]
 
     def remote_job_ids(self) -> set[str]:
         """Every recorded remote job id, unwindowed (see the orphan sweep)."""
@@ -383,9 +407,16 @@ class EncoderStore:
         return cur.rowcount > 0
 
     def transition_stage(
-        self, job_id: str, allowed_stages: Iterable[str], stage: str
+        self,
+        job_id: str,
+        allowed_stages: Iterable[str],
+        stage: str,
+        reset_attempts: bool = False,
     ) -> bool:
-        """Atomically move a job only if it is still in an allowed stage."""
+        """Atomically move a job only if it is still in an allowed stage.
+
+        With *reset_attempts* the loss counter goes back to 1 in the same
+        UPDATE, so a rejected transition never touches it."""
         if stage not in STAGES:
             raise ValueError(f"Unknown stage: {stage}")
         allowed = tuple(allowed_stages)
@@ -395,6 +426,7 @@ class EncoderStore:
         with self._lock:
             cur = self._conn.execute(
                 f"UPDATE jobs SET stage = ?, error = NULL, error_code = NULL, "
+                f"{'attempts = 1, ' if reset_attempts else ''}"
                 f"updated_at = datetime('now') WHERE id = ? "
                 f"AND stage IN ({placeholders})",
                 (stage, job_id, *allowed),
@@ -402,8 +434,47 @@ class EncoderStore:
             self._conn.commit()
         return cur.rowcount > 0
 
-    def set_remote_job(self, job_id: str, remote_job_id: str) -> None:
+    def set_remote_job(self, job_id: str, remote_job_id: str | None) -> None:
         self._update(job_id, remote_job_id=remote_job_id)
+
+    def increment_attempts(self, job_id: str) -> int:
+        """Bump the attempt counter and return the new value."""
+        with self._lock:
+            self._conn.execute(
+                "UPDATE jobs SET attempts = attempts + 1, "
+                "updated_at = datetime('now') WHERE id = ?",
+                (job_id,),
+            )
+            row = self._conn.execute(
+                "SELECT attempts FROM jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+            self._conn.commit()
+        return row["attempts"] if row else 0
+
+    def reset_attempts(self, job_id: str) -> None:
+        self._update(job_id, attempts=1)
+
+    def mark_log_collected(self, job_id: str, remote_job_id: str) -> None:
+        """Record that this remote id's log is stored. Only applies while it
+        is still the job's current remote id: a late retry for an older
+        attempt must not roll the marker back."""
+        with self._lock:
+            self._conn.execute(
+                "UPDATE jobs SET log_collected_remote_id = ?, "
+                "updated_at = datetime('now') WHERE id = ? AND remote_job_id = ?",
+                (remote_job_id, job_id, remote_job_id),
+            )
+            self._conn.commit()
+
+    def uncollected_terminal_jobs(self) -> list[Job]:
+        """Done/failed jobs whose encoder-side log has not been pulled yet."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM jobs WHERE stage IN ('done', 'failed') "
+                "AND remote_job_id IS NOT NULL "
+                "AND log_collected_remote_id IS NOT remote_job_id"
+            ).fetchall()
+        return [self._to_job(r) for r in rows]
 
     def set_result(
         self,
@@ -461,6 +532,8 @@ class EncoderStore:
             self._conn.commit()
         if row is not None and row["original_kept_path"]:
             purge_original(row["original_kept_path"])
+        if cur.rowcount > 0 and self.logs is not None:
+            self.logs.delete(job_id)
         return cur.rowcount > 0
 
     def active_source_paths(self) -> set[str]:
@@ -481,7 +554,7 @@ class EncoderStore:
                 "ORDER BY created_at DESC, rowid DESC",
                 TERMINAL_STAGES,
             ).fetchall()
-        return {r["source_path"]: _to_job(r) for r in rows}
+        return {r["source_path"]: self._to_job(r) for r in rows}
 
     def active_job_for_source(self, source_path: str) -> Job | None:
         """Return the newest non-terminal job for *source_path*, if any."""
@@ -493,7 +566,7 @@ class EncoderStore:
                 "ORDER BY created_at DESC, rowid DESC LIMIT 1",
                 (source_path, *TERMINAL_STAGES),
             ).fetchone()
-        return _to_job(row) if row else None
+        return self._to_job(row) if row else None
 
     def newest_job_for_source(self, source_path: str) -> Job | None:
         """Return the newest job for *source_path*, including terminal jobs."""
@@ -503,7 +576,7 @@ class EncoderStore:
                 "ORDER BY created_at DESC, rowid DESC LIMIT 1",
                 (source_path,),
             ).fetchone()
-        return _to_job(row) if row else None
+        return self._to_job(row) if row else None
 
     def seen_fingerprints(self) -> dict[str, tuple[int, int]]:
         """`{path: (size, mtime_ns)}` for every file already decided about.
@@ -607,7 +680,7 @@ class EncoderStore:
                 _RESUMABLE_STAGES,
             )
             self._conn.commit()
-        return [_to_job(r) for r in rows]
+        return [self._to_job(r) for r in rows]
 
     def purge_expired_ids(self, ttl_seconds: int) -> list[str]:
         """Delete expired terminal jobs and return the removed IDs.
@@ -634,6 +707,8 @@ class EncoderStore:
         for row in rows:
             if row["original_kept_path"]:
                 purge_original(row["original_kept_path"])
+            if self.logs is not None:
+                self.logs.delete(row["id"])
         return [row["id"] for row in rows]
 
     def purge_expired(self, ttl_seconds: int) -> int:
@@ -647,7 +722,7 @@ class EncoderStore:
                 "AND original_expires_at IS NOT NULL AND original_expires_at <= ?",
                 (now,),
             ).fetchall()
-        return [_to_job(r) for r in rows]
+        return [self._to_job(r) for r in rows]
 
     def _update(self, job_id: str, **fields: Any) -> None:
         if not fields:
@@ -775,7 +850,7 @@ class EncoderStore:
             self._conn.commit()
 
 
-def _to_job(row: sqlite3.Row) -> Job:
+def _to_job_row(row: sqlite3.Row) -> Job:
     return Job(
         id=row["id"],
         source_path=row["source_path"],
@@ -796,4 +871,6 @@ def _to_job(row: sqlite3.Row) -> Job:
         original_expires_at=row["original_expires_at"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
+        attempts=row["attempts"],
+        log_collected_remote_id=row["log_collected_remote_id"],
     )

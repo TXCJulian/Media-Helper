@@ -609,3 +609,140 @@ def test_failed_vacuum_does_not_break_opening_the_store(tmp_path, monkeypatch):
         assert len(reopened.list_jobs()) == 1
     finally:
         reopened.close()
+
+
+# ---- attempts, log collection, log files -----------------------------------
+
+
+def _logged_store(tmp_path):
+    from app.encoder.joblogs import JobLogs
+
+    logs = JobLogs(str(tmp_path / "logs"))
+    return EncoderStore(str(tmp_path / "encoder.db"), logs=logs), logs
+
+
+def test_migration_adds_attempts_and_collected_columns(tmp_path):
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE jobs (
+            id TEXT PRIMARY KEY, source_path TEXT NOT NULL, preset_name TEXT,
+            rule_id TEXT, stage TEXT NOT NULL,
+            progress REAL NOT NULL DEFAULT 0.0, eta_seconds INTEGER,
+            remote_job_id TEXT, output_path TEXT, error TEXT, error_code TEXT,
+            facts TEXT, original_size INTEGER, encoded_size INTEGER,
+            encode_seconds INTEGER,
+            original_kept_path TEXT, original_expires_at REAL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        INSERT INTO jobs (id, source_path, stage) VALUES ('old', '/m/a.mkv', 'done');
+        """
+    )
+    conn.commit()
+    conn.close()
+    s = EncoderStore(str(path))
+    try:
+        job = s.get_job("old")
+        assert job.attempts == 1
+        assert job.log_collected_remote_id is None
+        assert job.has_log is False
+    finally:
+        s.close()
+
+
+def test_increment_and_reset_attempts(store):
+    job = store.create_job("/m/a.mkv")
+    assert store.get_job(job.id).attempts == 1
+    assert store.increment_attempts(job.id) == 2
+    assert store.increment_attempts(job.id) == 3
+    assert store.get_job(job.id).attempts == 3
+    store.reset_attempts(job.id)
+    assert store.get_job(job.id).attempts == 1
+
+
+def test_uncollected_terminal_jobs(store):
+    done = store.create_job("/m/done.mkv")
+    store.set_remote_job(done.id, "r1")
+    store.set_stage(done.id, "done")
+    failed = store.create_job("/m/failed.mkv")
+    store.set_remote_job(failed.id, "r2")
+    store.set_stage(failed.id, "failed")
+    running = store.create_job("/m/run.mkv")
+    store.set_remote_job(running.id, "r3")
+    store.set_stage(running.id, "encoding")
+    no_remote = store.create_job("/m/nr.mkv")
+    store.set_stage(no_remote.id, "failed")
+
+    assert {j.id for j in store.uncollected_terminal_jobs()} == {done.id, failed.id}
+    store.mark_log_collected(done.id, "r1")
+    assert {j.id for j in store.uncollected_terminal_jobs()} == {failed.id}
+    # A retry gets a new remote id, so the old marker no longer counts.
+    store.set_remote_job(done.id, "r1b")
+    assert {j.id for j in store.uncollected_terminal_jobs()} == {done.id, failed.id}
+
+
+def test_has_log_reflects_log_file(tmp_path):
+    s, logs = _logged_store(tmp_path)
+    try:
+        job = s.create_job("/m/a.mkv")
+        assert s.get_job(job.id).has_log is False
+        logs.append_attempt(job.id, 1, "done", "x")
+        assert s.get_job(job.id).has_log is True
+    finally:
+        s.close()
+
+
+def test_delete_job_removes_log(tmp_path):
+    s, logs = _logged_store(tmp_path)
+    try:
+        job = s.create_job("/m/a.mkv")
+        logs.append_attempt(job.id, 1, "done", "x")
+        assert s.delete_job(job.id) is True
+        assert not logs.exists(job.id)
+    finally:
+        s.close()
+
+
+def test_purge_expired_removes_logs(tmp_path):
+    s, logs = _logged_store(tmp_path)
+    try:
+        old = s.create_job("/m/old.mkv")
+        s.set_stage(old.id, "done")
+        keep = s.create_job("/m/keep.mkv")
+        s.set_stage(keep.id, "done")
+        for j in (old, keep):
+            logs.append_attempt(j.id, 1, "done", "x")
+        with s._lock:
+            s._conn.execute(
+                "UPDATE jobs SET updated_at = datetime('now', '-2 hours') WHERE id = ?",
+                (old.id,),
+            )
+            s._conn.commit()
+        assert s.purge_expired_ids(3600) == [old.id]
+        assert not logs.exists(old.id)
+        assert logs.exists(keep.id)
+    finally:
+        s.close()
+
+
+def test_transition_stage_resets_attempts_only_when_it_applies(tmp_path):
+    from app.encoder.store import EncoderStore
+
+    store = EncoderStore(str(tmp_path / "t.db"))
+    try:
+        job = store.create_job("/m/a.mkv")
+        store.increment_attempts(job.id)
+        store.set_stage(job.id, "encoding")
+        assert not store.transition_stage(
+            job.id, {"pending", "blocked"}, "queued", reset_attempts=True
+        )
+        assert store.get_job(job.id).attempts == 2
+        store.set_stage(job.id, "blocked")
+        assert store.transition_stage(
+            job.id, {"pending", "blocked"}, "queued", reset_attempts=True
+        )
+        assert store.get_job(job.id).attempts == 1
+    finally:
+        store.close()

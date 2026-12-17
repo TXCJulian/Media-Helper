@@ -325,7 +325,7 @@ docker compose --profile gpu up --build #Clone transcriber repo first
 | `ENCODER_ORIGINAL_TTL` | Seconds to retain the original after a successful encode before purging it (`0` deletes immediately) | `604800` (7 days) |
 | `ENCODER_SETTLE_SECONDS` | Seconds a watched file's size must be stable before it is probed | `30` |
 | `ENCODER_JOB_TTL` | Encode job history retention in seconds | `604800` (7 days) |
-| `ENCODER_DATA_DIR` | Directory for the encoder's SQLite job store and retained-originals holding area | `/data/encoder` |
+| `ENCODER_DATA_DIR` | Directory for the encoder's SQLite job store, retained-originals holding area and per-job HandBrake logs (`logs/`, removed along with their jobs) | `/data/encoder` |
 | `ENCODER_DB` | Path to the SQLite job store | `$ENCODER_DATA_DIR/encoder.db` |
 | `HWACCEL` | Cutter hardware acceleration mode (`off` disables; otherwise auto-detect) | auto-detect |
 | `VAAPI_DEVICE` | VAAPI render node path (used for VAAPI backend) | `/dev/dri/renderD128` |

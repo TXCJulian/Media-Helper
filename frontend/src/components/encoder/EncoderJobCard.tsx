@@ -1,9 +1,10 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import IconButton from '@/components/ui/IconButton'
 import StatusPill from '@/components/ui/StatusPill'
-import { InfoIcon, PlayIcon, TrashIcon } from '@/components/ui/icons'
+import { InfoIcon, LogIcon, PlayIcon, TrashIcon } from '@/components/ui/icons'
 import { formatBytes, formatDuration, formatFactValue } from '@/components/encoder/mediaFacts'
 import { SOURCE_MEDIUM_STYLE, sourceMedium } from '@/components/encoder/sourceMedium'
+import { fetchEncoderJobLog } from '@/lib/api'
 import { runtimeConfig } from '@/lib/runtimeConfig'
 import type { EncoderJob, EncoderJobStage } from '@/types'
 
@@ -78,6 +79,64 @@ export default function EncoderJobCard({
 }: Props) {
   const [showFacts, setShowFacts] = useState(false)
   const factsId = useId()
+  const [showLog, setShowLog] = useState(false)
+  const [log, setLog] = useState<string | null>(null)
+  const [logLoading, setLogLoading] = useState(false)
+  const [logError, setLogError] = useState<string | null>(null)
+  const logRequested = useRef(false)
+  const logId = useId()
+  const [logUrl, setLogUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (log === null) {
+      setLogUrl(null)
+      return
+    }
+    const url = URL.createObjectURL(new Blob([log], { type: 'text/plain' }))
+    setLogUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [log])
+  const hasLog = (job.stage === 'done' || job.stage === 'failed') && job.has_log
+  // Bumped whenever the cached log goes stale, so a fetch that was already in
+  // flight cannot overwrite the newer state when it resolves.
+  const logGeneration = useRef(0)
+  const loadLog = () => {
+    logRequested.current = true
+    const generation = logGeneration.current
+    setLogLoading(true)
+    setLogError(null)
+    fetchEncoderJobLog(job.job_id)
+      .then((text) => {
+        if (generation === logGeneration.current) setLog(text)
+      })
+      .catch((err: unknown) => {
+        if (generation !== logGeneration.current) return
+        logRequested.current = false
+        setLogError(err instanceof Error ? err.message : 'Failed to load log')
+      })
+      .finally(() => {
+        if (generation === logGeneration.current) setLogLoading(false)
+      })
+  }
+  // A later attempt (reprocess, resubmit) appends to the stored log: drop the
+  // cached copy when the job changes, and reload it if the panel is open.
+  const logKey = `${job.stage}|${job.updated_at}|${job.has_log}`
+  const lastLogKey = useRef(logKey)
+  useEffect(() => {
+    if (lastLogKey.current === logKey) return
+    lastLogKey.current = logKey
+    logGeneration.current += 1
+    logRequested.current = false
+    setLog(null)
+    setLogLoading(false)
+    if (showLog && hasLog) loadLog()
+    // Keyed on the job's state only; loadLog reads refs and job.job_id.
+  }, [logKey])
+  const toggleLog = () => {
+    const next = !showLog
+    setShowLog(next)
+    if (!next || logRequested.current) return
+    loadLog()
+  }
   const terminal = TERMINAL_PILL[job.stage]
   const reviewLabel = REVIEW_LABEL[job.stage]
   const currentPosition = stagePosition(job.stage)
@@ -132,6 +191,19 @@ export default function EncoderJobCard({
               className="rounded-md p-1.5 text-white/25 transition hover:bg-teal-500/10 hover:text-teal-300"
             >
               <InfoIcon />
+            </button>
+          )}
+          {hasLog && (
+            <button
+              type="button"
+              aria-label={showLog ? 'Hide encode log' : 'Show encode log'}
+              title={showLog ? 'Hide encode log' : 'Show encode log'}
+              aria-expanded={showLog}
+              aria-controls={logId}
+              onClick={toggleLog}
+              className="rounded-md p-1.5 text-white/25 transition hover:bg-teal-500/10 hover:text-teal-300"
+            >
+              <LogIcon />
             </button>
           )}
           <>
@@ -265,6 +337,32 @@ export default function EncoderJobCard({
           >
             {JSON.stringify(job.facts, null, 2)}
           </pre>
+        </div>
+      )}
+
+      {showLog && hasLog && (
+        <div id={logId} className="mt-3 border-t border-white/6 pt-3">
+          {logLoading && (
+            <p className="text-[0.72rem] text-[var(--text-tertiary)]">Loading log…</p>
+          )}
+          {logError && <p className="text-[0.78rem] text-red-400">{logError}</p>}
+          {log !== null && (
+            <>
+              <pre
+                aria-label="Encode log"
+                className="max-h-96 w-full overflow-auto rounded-md bg-black/20 p-2 font-mono text-[0.64rem] text-[var(--text-tertiary)]"
+              >
+                {log}
+              </pre>
+              <a
+                href={logUrl ?? undefined}
+                download={`encode-${job.job_id}.log`}
+                className="mt-2 inline-block text-[0.72rem] text-teal-300 hover:underline"
+              >
+                Download log
+              </a>
+            </>
+          )}
         </div>
       )}
 

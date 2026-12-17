@@ -1091,6 +1091,31 @@ def test_approving_an_encoder_unavailable_job_still_works(client):
     assert store.get_job(job.id).stage == "queued"
 
 
+def test_approve_resets_attempts(client):
+    """A human approving a job gives it a fresh budget of encoder losses."""
+    store = routes_mod.get_store()
+    job = store.create_job("/media3/Movies/z.mkv")
+    store.increment_attempts(job.id)
+    store.increment_attempts(job.id)
+    store.set_stage(job.id, "blocked", error="no gpu", error_code="encoder_unavailable")
+
+    r = client.post(f"/api/encoder/jobs/{job.id}/approve")
+    assert r.status_code == 200
+    assert store.get_job(job.id).attempts == 1
+
+
+def test_approve_on_encoding_job_keeps_attempts(client):
+    """A stale approve must not reset the loss counter of a job in flight."""
+    store = routes_mod.get_store()
+    job = store.create_job("/media3/Movies/w.mkv")
+    store.increment_attempts(job.id)
+    store.set_stage(job.id, "encoding")
+
+    r = client.post(f"/api/encoder/jobs/{job.id}/approve")
+    assert r.status_code == 409
+    assert store.get_job(job.id).attempts == 2
+
+
 # ---- Review item 1: FastAPI-native validation errors must use the flat ----
 # ---- {code, reason} envelope too, not just the ones routed through -------
 # ---- _error(). ------------------------------------------------------------
@@ -1513,9 +1538,9 @@ def test_approve_does_not_resurrect_a_job_transitioned_for_recovery(
     encoder_queue = routes_mod.get_queue()
     original = encoder_queue.enqueue_if_stage
 
-    def recover_before_claim(job_id, allowed_stages):
+    def recover_before_claim(job_id, allowed_stages, **kwargs):
         assert store.cancel_blocked_for_reprocess(job_id)
-        return original(job_id, allowed_stages)
+        return original(job_id, allowed_stages, **kwargs)
 
     monkeypatch.setattr(encoder_queue, "enqueue_if_stage", recover_before_claim)
 
@@ -1714,3 +1739,56 @@ def test_delete_terminal_jobs_succeeds_without_spurious_cancel(client, tmp_path)
         event = sub.get_nowait()
         assert event == {"type": "deleted", "job_id": job.id}
 
+
+
+# ---- Job log endpoint ----
+
+
+def _attach_job_logs(tmp_path):
+    from app.encoder.joblogs import JobLogs
+
+    store = routes_mod.get_store()
+    store.logs = JobLogs(str(tmp_path / "logs"))
+    return store
+
+
+def test_job_log_returns_text(client, tmp_path):
+    store = _attach_job_logs(tmp_path)
+    job = store.create_job(str(tmp_path / "movie.mkv"))
+    store.logs.append_attempt(job.id, 1, "done", "encoding finished ok")
+
+    response = client.get(f"/api/encoder/jobs/{job.id}/log")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")
+    assert "=== Attempt 1 (done) ===" in response.text
+    assert "encoding finished ok" in response.text
+
+
+def test_job_log_404_when_missing(client, tmp_path):
+    store = _attach_job_logs(tmp_path)
+
+    unknown = client.get("/api/encoder/jobs/nope/log")
+    assert unknown.status_code == 404
+    assert unknown.json()["code"] == "job_not_found"
+    assert unknown.json()["reason"] == "No job 'nope'"
+
+    job = store.create_job(str(tmp_path / "no-log.mkv"))
+    missing = client.get(f"/api/encoder/jobs/{job.id}/log")
+    assert missing.status_code == 404
+    assert missing.json()["code"] == "log_not_found"
+    assert missing.json()["reason"] == f"No log for job {job.id!r}"
+
+
+def test_job_payload_has_log_flag(client, tmp_path):
+    store = _attach_job_logs(tmp_path)
+    job = store.create_job(str(tmp_path / "flagged.mkv"))
+    store.set_stage(job.id, "done")
+
+    def has_log():
+        rows = client.get("/api/encoder/jobs").json()
+        return next(j["has_log"] for j in rows if j["job_id"] == job.id)
+
+    assert has_log() is False
+    store.logs.append_attempt(job.id, 1, "done", "log body")
+    assert has_log() is True

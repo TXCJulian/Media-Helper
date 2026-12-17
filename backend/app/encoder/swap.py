@@ -60,6 +60,49 @@ and mistake a live job's partial for an orphan's. See ``_is_protected``.
 """
 
 
+def find_published_output(source_path: str, remote_job_id: str) -> str | None:
+    """The encoder's finished output for *remote_job_id*, if it is on disk.
+
+    Only the published shape ``.hbenc-<remote_job_id>.<ext>`` in the
+    source's own directory counts: a regular, non-empty file (never a
+    symlink, a directory, or the ``-<token>`` staging shape, which is an
+    encode that never finished). Used when the encoder has forgotten a job
+    it may already have completed, so the result is reused instead of
+    re-encoded.
+    """
+    if (
+        not remote_job_id
+        or remote_job_id in (".", "..")
+        or "/" in remote_job_id
+        or os.sep in remote_job_id
+        or (os.altsep is not None and os.altsep in remote_job_id)
+    ):
+        return None
+    prefix = f"{OUTPUT_PREFIX}{remote_job_id}."
+    directory = os.path.dirname(source_path) or "."
+    try:
+        with os.scandir(directory) as entries:
+            candidates = sorted(
+                (entry for entry in entries if entry.name.startswith(prefix)),
+                key=lambda entry: entry.name,
+            )
+            for entry in candidates:
+                ext = entry.name[len(prefix):]
+                if not (ext.isascii() and ext.isalnum()):
+                    continue
+                try:
+                    if entry.is_symlink() or not entry.is_file(follow_symlinks=False):
+                        continue
+                    if entry.stat(follow_symlinks=False).st_size <= 0:
+                        continue
+                except OSError:
+                    continue
+                return os.path.join(directory, entry.name)
+    except OSError:
+        return None
+    return None
+
+
 class SwapError(RuntimeError):
     """Raised when an encode cannot be published. The source is untouched.
 

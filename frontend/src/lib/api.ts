@@ -577,6 +577,17 @@ export async function deleteEncoderJob(jobId: string): Promise<void> {
   if (!res.ok) throw new Error(await extractErrorMessage(res))
 }
 
+export async function fetchEncoderJobLog(jobId: string): Promise<string> {
+  const url = new URL(`/api/encoder/jobs/${encodeURIComponent(jobId)}/log`, API_BASE)
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+    credentials: 'include',
+  })
+  assertAuthenticated(res)
+  if (!res.ok) throw new Error(await extractErrorMessage(res))
+  return res.text()
+}
+
 export function openEncoderStream(
   onEvent: (data: string) => void,
   onStateChange?: (connected: boolean) => void,

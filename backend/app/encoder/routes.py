@@ -11,12 +11,13 @@ from typing import Any
 from fastapi import APIRouter, FastAPI, Query, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 
 from app.core import config
 from app.encoder.client import EncoderClient
 from app.encoder.events import EventBroadcaster, job_to_payload
+from app.encoder.joblogs import JobLogs
 from app.encoder.presets import NamedPreset, PresetError, parse_document
 from app.encoder.probe import ProbeError, probe
 from app.encoder.queue import EncodeQueue
@@ -80,7 +81,10 @@ def get_store() -> EncoderStore:
     if _startup_failed:
         raise _startup_error()
     if _store is None:
-        _store = EncoderStore(config.ENCODER_DB)
+        _store = EncoderStore(
+            config.ENCODER_DB,
+            logs=JobLogs(f"{config.ENCODER_DATA_DIR}/logs"),
+        )
     return _store
 
 
@@ -961,13 +965,28 @@ def approve_job(job_id: str):
     except OSError:
         pass
 
-    if not get_queue().enqueue_if_stage(job_id, {"pending", "blocked"}):
+    # A human approving the job gives it a fresh budget of encoder losses.
+    # Reset atomically with the stage check: a stale approve must not touch it.
+    if not get_queue().enqueue_if_stage(
+        job_id, {"pending", "blocked"}, reset_attempts=True
+    ):
         current = store.get_job(job_id)
         stage = current.stage if current is not None else "missing"
         return _error(
             409, "not_awaiting_approval", f"Job is {stage}, not awaiting approval"
         )
     return {"stage": "queued"}
+
+
+@router.get("/jobs/{job_id}/log", response_model=None)
+def get_job_log(job_id: str):
+    store = get_store()
+    if store.get_job(job_id) is None:
+        return _error(404, "job_not_found", f"No job {job_id!r}")
+    text = store.logs.read(job_id) if store.logs is not None else None
+    if text is None:
+        return _error(404, "log_not_found", f"No log for job {job_id!r}")
+    return PlainTextResponse(text)
 
 
 @router.delete("/jobs/{job_id}", status_code=204, response_model=None)

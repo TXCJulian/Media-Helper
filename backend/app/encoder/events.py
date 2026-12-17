@@ -77,6 +77,7 @@ def job_to_payload(job: Job) -> dict[str, Any]:
         "encoded_size": job.encoded_size,
         "saved_bytes": saved,
         "encode_seconds": job.encode_seconds,
+        "has_log": job.has_log,
         "created_at": job.created_at,
         "updated_at": job.updated_at,
     }

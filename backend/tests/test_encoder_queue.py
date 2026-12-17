@@ -4,6 +4,7 @@ import time
 import pytest
 
 from app.encoder.client import EncoderRejected, EncoderUnreachable
+from app.encoder.joblogs import JobLogs
 from app.encoder.events import EventBroadcaster, job_to_payload
 from app.encoder.presets import NamedPreset
 from app.encoder.queue import EncodeQueue
@@ -18,6 +19,11 @@ class FakeClient:
         self.submitted = []
         self.polls = []
         self.cancels = []
+        self.calls = []
+        self.log_text = "hb log"
+        self.log_error = None
+        self.delete_error = None
+        self.on_log = None
         self.submit_error = None
         self.submit_attempts = 0
         self.terminal = {"status": "completed", "progress": 100.0,
@@ -36,6 +42,20 @@ class FakeClient:
 
     def cancel(self, remote_job_id):
         self.cancels.append(remote_job_id)
+        return True
+
+    def log(self, remote_job_id):
+        self.calls.append(("log", remote_job_id))
+        if self.on_log:
+            self.on_log()
+        if self.log_error:
+            raise self.log_error
+        return self.log_text
+
+    def delete(self, remote_job_id):
+        self.calls.append(("delete", remote_job_id))
+        if self.delete_error:
+            raise self.delete_error
         return True
 
 
@@ -870,3 +890,530 @@ def test_cancel_racing_remote_rejected_response_retains_cancelled(env):
     q._handle_dispatch_error(job.id, exc)
 
     assert store.get_job(job.id).stage == "cancelled"
+
+
+# ---- log collection ----------------------------------------------------
+
+
+def _with_logs(env, tmp_path):
+    store = env[0]
+    store.logs = JobLogs(str(tmp_path / "logs"))
+    return store
+
+
+def test_completed_job_log_is_collected_then_remote_deleted(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    client = env[1]
+    fetched = _run_to_done(env)
+    _wait(lambda: store.get_job(fetched.id).log_collected_remote_id == "remote-1")
+    assert client.calls == [("log", "remote-1"), ("delete", "remote-1")]
+    text = store.logs.read(fetched.id)
+    assert "=== Attempt 1 (completed) [remote" in text
+    assert "hb log" in text
+    assert store.get_job(fetched.id).stage == "done"
+
+
+def test_failed_job_log_is_collected(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    client.terminal = {"status": "failed", "error": "boom"}
+    q = _queue(store, client)
+    job = store.create_job(str(source))
+    q.plan(job.id)
+    q.start()
+    try:
+        _wait(lambda: store.get_job(job.id).log_collected_remote_id == "remote-1")
+    finally:
+        q.stop()
+    assert store.get_job(job.id).stage == "failed"
+    assert "=== Attempt 1 (failed: boom) [remote" in store.logs.read(job.id)
+    assert client.calls == [("log", "remote-1"), ("delete", "remote-1")]
+
+
+def test_log_404_writes_note_and_still_deletes(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    client = env[1]
+    client.log_text = None
+    fetched = _run_to_done(env)
+    _wait(lambda: store.get_job(fetched.id).log_collected_remote_id == "remote-1")
+    assert "(log not available from this encoder)" in store.logs.read(fetched.id)
+    assert ("delete", "remote-1") in client.calls
+
+
+def test_unreachable_encoder_does_not_change_outcome_and_retries(env, tmp_path, monkeypatch):
+    store = _with_logs(env, tmp_path)
+    client = env[1]
+    client.log_error = EncoderUnreachable("down")
+    import app.encoder.queue as queue_mod
+    delays = []
+    real = queue_mod.threading.Timer
+
+    def fast_timer(delay, fn):
+        delays.append(delay)
+        return real(0.05, fn)
+
+    monkeypatch.setattr(queue_mod.threading, "Timer", fast_timer)
+    encoded = env[2] / ".hbenc-remote-1.mkv"
+    encoded.write_bytes(b"E" * 1024)
+    client.terminal = {"status": "completed", "progress": 100.0,
+                       "output_path": str(encoded)}
+    q = _queue(store, client)
+    job = store.create_job(str(env[3]))
+    q.plan(job.id)
+    q.start()
+    try:
+        _wait(lambda: store.get_job(job.id).stage == "done")
+        _wait(lambda: delays != [])
+        assert store.get_job(job.id).log_collected_remote_id is None
+        assert delays[0] == pytest.approx(0.01 * 30)
+        client.log_error = None
+        _wait(lambda: store.get_job(job.id).log_collected_remote_id == "remote-1")
+    finally:
+        q.stop()
+    assert store.get_job(job.id).stage == "done"
+    assert store.logs.read(job.id).count("=== Attempt 1") == 1
+
+
+def test_recover_collects_uncollected_terminal_jobs(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-9")
+    store.set_stage(job.id, "failed", error="bad", error_code="encode_failed")
+    q = _queue(store, client)
+    q.recover()
+    try:
+        _wait(lambda: store.get_job(job.id).log_collected_remote_id == "remote-9")
+    finally:
+        q.stop()
+    assert "=== Attempt 1 (failed: bad) [remote" in store.logs.read(job.id)
+    assert client.calls == [("log", "remote-9"), ("delete", "remote-9")]
+
+
+def test_recover_does_not_block_on_unreachable_encoder(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-9")
+    store.set_stage(job.id, "done")
+    client.log_error = EncoderUnreachable("down")
+    q = _queue(store, client)
+    q.recover()
+    q.stop()
+    assert store.get_job(job.id).stage == "done"
+
+
+def test_job_deleted_during_collect_leaves_no_log_file(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "done")
+    q = _queue(store, client)
+    client.on_log = lambda: store.delete_job(job.id)
+    q._collect(job.id, "remote-1", "completed")
+    assert not store.logs.exists(job.id)
+    assert ("delete", "remote-1") not in client.calls
+
+
+def test_collect_publishes_job_after_log_is_stored(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "done")
+    q = _queue(store, client)
+    received = q.events.subscribe()
+    q._collect(job.id, "remote-1", "completed")
+    payloads = [received.get_nowait() for _ in range(received.qsize())]
+    assert payloads and payloads[-1]["has_log"] is True
+
+
+def test_collect_publishes_again_after_the_collected_mark(env, tmp_path):
+    """The last event carries the updated_at the mark wrote, so a card that
+    already loaded the log sees a change and re-fetches it."""
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "done")
+    q = _queue(store, client)
+    received = q.events.subscribe()
+    q._collect(job.id, "remote-1", "completed")
+    payloads = [received.get_nowait() for _ in range(received.qsize())]
+    assert len(payloads) >= 2
+    assert payloads[-1]["updated_at"] == store.get_job(job.id).updated_at
+
+
+def test_collect_job_gone_writes_no_log_and_marks_collected(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "done")
+    client.log_error = EncoderRejected("job_not_found", "No job", 404)
+    q = _queue(store, client)
+    q._collect(job.id, "remote-1", "completed")
+    assert not store.logs.exists(job.id)
+    assert store.get_job(job.id).log_collected_remote_id == "remote-1"
+    assert store.uncollected_terminal_jobs() == []
+
+
+def test_old_encoder_without_log_route_still_writes_note(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "done")
+    client.log_text = None
+    q = _queue(store, client)
+    q._collect(job.id, "remote-1", "completed")
+    assert "(log not available from this encoder)" in store.logs.read(job.id)
+
+
+def test_job_without_log_gets_never_started_note(env, tmp_path):
+    """log_not_found: the encode failed before HandBrake ran (missing source,
+    path not allowed). Not the old-encoder note, and still released."""
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "failed")
+    client.log_error = EncoderRejected("log_not_found", "No log", 404)
+    q = _queue(store, client)
+    q._collect(job.id, "remote-1", "failed: source missing")
+    text = store.logs.read(job.id)
+    assert "(no log: the encode never started)" in text
+    assert "from this encoder" not in text
+    assert ("delete", "remote-1") in client.calls
+    assert store.get_job(job.id).log_collected_remote_id == "remote-1"
+
+
+def test_recovery_scan_of_historical_rows_creates_no_logs(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-9")
+    store.set_stage(job.id, "done")
+    client.log_error = EncoderRejected("job_not_found", "No job", 404)
+    q = _queue(store, client)
+    q.recover()
+    try:
+        _wait(lambda: store.get_job(job.id).log_collected_remote_id == "remote-9")
+    finally:
+        q.stop()
+    assert not store.logs.exists(job.id)
+
+
+def test_failed_note_is_one_line(env):
+    store, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_stage(
+        job.id, "failed",
+        error="\n".join(f"line {i}" for i in range(20)) + "\n\n", error_code="encode_failed",
+    )
+    note = EncodeQueue._collect_note(store.get_job(job.id))
+    assert "\n" not in note
+    assert note == "failed: line 19"
+    long = EncodeQueue._failed_summary("x" * 500)
+    assert len(long) <= 140 and "\n" not in long
+
+
+def test_collect_without_log_store_still_releases_remote(env):
+    store, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "encoding")
+    q = _queue(store, client)
+    q._collect(job.id, "remote-1", "interrupted: lost")
+    assert ("delete", "remote-1") in client.calls
+    assert store.get_job(job.id).log_collected_remote_id == "remote-1"
+    assert store.get_job(job.id).stage == "encoding"
+
+
+# ---- lost remote jobs ----------------------------------------------------
+
+
+def _numbered_submits(client):
+    """Each submit returns a fresh remote id: remote-1, remote-2, ..."""
+
+    def submit(source_path, preset_body, preset_name):
+        client.submit_attempts += 1
+        client.submitted.append((source_path, preset_name))
+        return f"remote-{client.submit_attempts}"
+
+    client.submit = submit
+
+
+def _gone(remote_id):
+    return EncoderRejected("job_not_found", f"No job {remote_id!r}", 404)
+
+
+def test_poll_404_resubmits_instead_of_failing(env, tmp_path):
+    """The Hulk case: the encoder was OOM-killed mid-encode and a
+    non-persistent encoder answers the next poll with 404. That is a lost
+    job, not a failed one -- resubmit it."""
+    store = _with_logs(env, tmp_path)
+    _, client, movies, source, _ = env
+    _numbered_submits(client)
+    encoded = movies / ".hbenc-remote-2.mkv"
+    encoded.write_bytes(b"E" * 1024)
+
+    def poll(remote_id):
+        client.polls.append(remote_id)
+        if remote_id == "remote-1":
+            raise _gone(remote_id)
+        return {"status": "completed", "progress": 100.0,
+                "output_path": str(encoded)}
+
+    client.poll = poll
+    q = _queue(store, client)
+    job = store.create_job(str(source))
+    q.plan(job.id)
+    q.start()
+    try:
+        _wait(lambda: store.get_job(job.id).stage == "done")
+        _wait(lambda: store.get_job(job.id).log_collected_remote_id == "remote-2")
+    finally:
+        q.stop()
+    fetched = store.get_job(job.id)
+    assert client.submit_attempts == 2
+    assert fetched.attempts == 2
+    assert fetched.remote_job_id == "remote-2"
+    assert source.read_bytes() == b"E" * 1024
+    text = store.logs.read(job.id)
+    assert "=== Attempt 1 (interrupted: No job 'remote-1') [remote" in text
+    assert "=== Attempt 2 (completed) [remote" in text
+    assert ("delete", "remote-2") in client.calls
+
+
+def test_interrupted_poll_body_resubmits(env, tmp_path):
+    """What a persistent encoder reports for a job a restart killed."""
+    store = _with_logs(env, tmp_path)
+    _, client, movies, source, _ = env
+    _numbered_submits(client)
+    encoded = movies / ".hbenc-remote-2.mkv"
+    encoded.write_bytes(b"E" * 1024)
+
+    def poll(remote_id):
+        client.polls.append(remote_id)
+        if remote_id == "remote-1":
+            return {"status": "failed", "error_code": "interrupted",
+                    "error": "Encoder restarted during the encode"}
+        return {"status": "completed", "progress": 100.0,
+                "output_path": str(encoded)}
+
+    client.poll = poll
+    q = _queue(store, client)
+    job = store.create_job(str(source))
+    q.plan(job.id)
+    q.start()
+    try:
+        _wait(lambda: store.get_job(job.id).stage == "done")
+    finally:
+        q.stop()
+    assert client.submit_attempts == 2
+    assert store.get_job(job.id).attempts == 2
+    assert ("Attempt 1 (interrupted: Encoder restarted during the encode)"
+            in store.logs.read(job.id))
+
+
+def test_other_failed_poll_bodies_still_fail(env):
+    store, client, _, source, _ = env
+    client.terminal = {"status": "failed", "error_code": "encode_error",
+                       "error": "boom"}
+    q = _queue(store, client)
+    job = store.create_job(str(source))
+    q.plan(job.id)
+    q.start()
+    try:
+        _wait(lambda: store.get_job(job.id).stage == "failed")
+    finally:
+        q.stop()
+    assert client.submit_attempts == 1
+    assert store.get_job(job.id).error == "boom"
+
+
+def test_third_loss_fails_with_interrupted_repeatedly(env):
+    store, client, _, source, _ = env
+    _numbered_submits(client)
+
+    def poll(remote_id):
+        client.polls.append(remote_id)
+        raise _gone(remote_id)
+
+    client.poll = poll
+    q = _queue(store, client)
+    job = store.create_job(str(source))
+    q.plan(job.id)
+    q.start()
+    try:
+        _wait(lambda: store.get_job(job.id).stage == "failed")
+    finally:
+        q.stop()
+    fetched = store.get_job(job.id)
+    assert client.submit_attempts == 3
+    assert fetched.error_code == "interrupted_repeatedly"
+    assert fetched.error == (
+        "Encoder lost this job 3 times (last: No job 'remote-3'). See the log."
+    )
+    assert source.read_bytes() == b"O" * 4096
+
+
+def test_published_output_is_swapped_instead_of_resubmitted(env, tmp_path):
+    """The Goethe 3 case: the encoder finished `.hbenc-remote-1.mkv` but
+    evicted the job before we came back. Reuse the file, don't re-encode."""
+    store = _with_logs(env, tmp_path)
+    _, client, movies, source, _ = env
+    job = store.create_job(str(source))
+    store.set_plan(job.id, preset_name="NVENC", rule_id="r1", facts={},
+                   original_size=4096)
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "encoding")
+    encoded = movies / ".hbenc-remote-1.mkv"
+    encoded.write_bytes(b"E" * 1024)
+
+    def poll(remote_id):
+        client.polls.append(remote_id)
+        raise _gone(remote_id)
+
+    client.poll = poll
+    q = _queue(store, client)
+    q.recover()
+    q.start()
+    try:
+        _wait(lambda: store.get_job(job.id).stage == "done")
+        _wait(lambda: store.get_job(job.id).log_collected_remote_id == "remote-1")
+    finally:
+        q.stop()
+    assert client.submit_attempts == 0
+    assert source.read_bytes() == b"E" * 1024
+    assert store.get_job(job.id).attempts == 1
+    assert ("=== Attempt 1 (completed (reused finished output)) [remote"
+            in store.logs.read(job.id))
+    assert store.uncollected_terminal_jobs() == []
+
+
+def test_lost_job_cancelled_meanwhile_is_not_resubmitted(env):
+    store, client, _, source, _ = env
+    _numbered_submits(client)
+    q = _queue(store, client)
+    job = store.create_job(str(source))
+    store.set_plan(job.id, preset_name="NVENC", rule_id="r1", facts={},
+                   original_size=4096)
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "encoding")
+    # Cancel lands while the lost job's log is being collected.
+    client.on_log = lambda: q.cancel(job.id)
+    assert q._remote_lost(job.id, "remote-1", "gone") is None
+    assert client.submit_attempts == 0
+    assert store.get_job(job.id).stage == "cancelled"
+
+
+def test_recover_reattaches_remote_jobs_first(env, tmp_path):
+    store, client, movies, _, _ = env
+    ids = []
+    for name, remote in (("A", None), ("B", "remote-b"), ("C", None),
+                         ("D", "remote-d")):
+        path = movies / f"{name}.mkv"
+        path.write_bytes(b"O")
+        job = store.create_job(str(path))
+        if remote:
+            store.set_remote_job(job.id, remote)
+        store.set_stage(job.id, "encoding" if remote else "queued")
+        ids.append(job.id)
+    q = _queue(store, client)
+    q.recover()
+    queued = list(q._queue.queue)
+    a, b, c, d = ids
+    assert queued == [b, d, a, c]
+
+
+def test_collect_retry_keeps_the_attempt_it_started_with(env, tmp_path, monkeypatch):
+    """The lost-job path bumps `attempts` right after collecting; an
+    unreachable retry must still label the section with the old attempt."""
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, queue_mod = env
+    fired = []
+    held = []
+    real = queue_mod.threading.Timer
+
+    def held_timer(delay, fn):
+        fired.append(fn)
+        held.append(real(3600, fn))
+        return held[-1]
+
+    monkeypatch.setattr(queue_mod.threading, "Timer", held_timer)
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "encoding")
+    client.log_error = EncoderUnreachable("down")
+    q = _queue(store, client)
+    q._collect(job.id, "remote-1", "interrupted: lost")
+    assert len(fired) == 1
+    store.increment_attempts(job.id)
+    client.log_error = None
+    fired[0]()
+    q.stop()
+    for timer in held:
+        timer.cancel()
+    text = store.logs.read(job.id)
+    assert "=== Attempt 1 (interrupted: lost) [remote" in text
+    assert "Attempt 2" not in text
+
+
+def test_stale_collect_retry_does_not_roll_the_marker_back(env, tmp_path):
+    """The old attempt's retry lands after the new attempt was collected."""
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-2")
+    store.set_stage(job.id, "done")
+    q = _queue(store, client)
+    q._collect(job.id, "remote-2", "completed")
+    assert store.get_job(job.id).log_collected_remote_id == "remote-2"
+    q._collect(job.id, "remote-1", "interrupted: lost")
+    q.stop()
+    assert store.get_job(job.id).log_collected_remote_id == "remote-2"
+    assert store.uncollected_terminal_jobs() == []
+
+
+def test_collect_after_crash_between_append_and_mark_is_idempotent(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "done")
+    store.logs.append_attempt(job.id, 1, "completed", "hb log", "remote-1")
+    before = store.logs.read(job.id)
+    q = _queue(store, client)
+    q._collect(job.id, "remote-1", "completed")
+    q.stop()
+    assert store.logs.read(job.id) == before
+    assert ("delete", "remote-1") in client.calls
+    assert ("log", "remote-1") not in client.calls
+    assert store.get_job(job.id).log_collected_remote_id == "remote-1"
+
+
+def test_published_output_is_reused_when_404_hits_mid_poll(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, movies, source, _ = env
+    encoded = movies / ".hbenc-remote-1.mkv"
+    encoded.write_bytes(b"E" * 1024)
+
+    def poll(remote_id):
+        client.polls.append(remote_id)
+        raise _gone(remote_id)
+
+    client.poll = poll
+    q = _queue(store, client)
+    job = store.create_job(str(source))
+    q.plan(job.id)
+    q.start()
+    try:
+        _wait(lambda: store.get_job(job.id).stage == "done")
+    finally:
+        q.stop()
+    assert client.submit_attempts == 1
+    assert source.read_bytes() == b"E" * 1024
+    assert store.get_job(job.id).attempts == 1

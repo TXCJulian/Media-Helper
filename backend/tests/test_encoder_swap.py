@@ -3,7 +3,14 @@ import time
 
 import pytest
 
-from app.encoder.swap import SwapError, SwapResult, purge_original, sweep_orphans, swap_in
+from app.encoder.swap import (
+    SwapError,
+    SwapResult,
+    find_published_output,
+    purge_original,
+    sweep_orphans,
+    swap_in,
+)
 
 
 @pytest.fixture
@@ -419,3 +426,51 @@ def test_ownership_is_not_touched_when_the_swap_aborts_on_collision(library, tmp
                 holding_dir=str(tmp_path / "hold"))
 
     assert chmod_calls == []
+
+
+# ---- find_published_output ---------------------------------------------
+
+
+def test_find_published_output_matches_exact_name(library):
+    movies, source, encoded = library
+    assert find_published_output(str(source), "job1") == str(encoded)
+    # Another container extension is still the published shape.
+    encoded.unlink()
+    mp4 = movies / ".hbenc-job1.mp4"
+    mp4.write_bytes(b"E" * 10)
+    assert find_published_output(str(source), "job1") == str(mp4)
+    # A different job's output never matches.
+    assert find_published_output(str(source), "job") is None
+    assert find_published_output(str(source), "job12") is None
+
+
+def test_find_published_output_ignores_staging_and_empty(library, tmp_path):
+    movies, source, encoded = library
+    encoded.unlink()
+    # The staging shape the encoder writes mid-encode.
+    (movies / ".hbenc-job1-a1b2c3.mkv").write_bytes(b"P" * 100)
+    assert find_published_output(str(source), "job1") is None
+    # An empty published file is a crashed write, not a result.
+    (movies / ".hbenc-job1.mkv").write_bytes(b"")
+    assert find_published_output(str(source), "job1") is None
+    (movies / ".hbenc-job1.mkv").unlink()
+    # A directory with the published name.
+    (movies / ".hbenc-job1.mkv").mkdir()
+    assert find_published_output(str(source), "job1") is None
+    (movies / ".hbenc-job1.mkv").rmdir()
+    # A non-alnum "extension".
+    (movies / ".hbenc-job1.mk-v").write_bytes(b"E")
+    (movies / ".hbenc-job1.").write_bytes(b"E")
+    assert find_published_output(str(source), "job1") is None
+    # A symlink pointing elsewhere.
+    elsewhere = tmp_path / "elsewhere.mkv"
+    elsewhere.write_bytes(b"E" * 10)
+    try:
+        os.symlink(elsewhere, movies / ".hbenc-job1.mkv")
+    except (OSError, NotImplementedError):
+        pass
+    else:
+        assert find_published_output(str(source), "job1") is None
+    # Ids that could walk out of the directory are refused outright.
+    assert find_published_output(str(source), "../job1") is None
+    assert find_published_output(str(source), "") is None

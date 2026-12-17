@@ -107,7 +107,21 @@ class EncoderClient:
     def poll(self, remote_job_id: str) -> dict:
         return _json_or_empty(self._request("get", f"/jobs/{remote_job_id}"))
 
-    def cancel(self, remote_job_id: str) -> bool:
+    def log(self, remote_job_id: str) -> str | None:
+        """The job's HandBrake log, or None if the route does not exist (an
+        older encoder). Raises EncoderRejected with code job_not_found when
+        the encoder no longer has the job, and log_not_found when the job
+        exists but never got a log (it failed before HandBrake started)."""
+        try:
+            response = self._request("get", f"/jobs/{remote_job_id}/log")
+        except EncoderRejected as exc:
+            if exc.status == 404 and exc.code not in ("job_not_found", "log_not_found"):
+                return None
+            raise
+        return response.text
+
+    def delete(self, remote_job_id: str) -> bool:
+        """Delete the job on the encoder. False if it was already gone."""
         try:
             response = self._request("delete", f"/jobs/{remote_job_id}")
         except EncoderRejected as exc:
@@ -115,6 +129,9 @@ class EncoderClient:
                 return False
             raise
         return response.status_code in (200, 204)
+
+    def cancel(self, remote_job_id: str) -> bool:
+        return self.delete(remote_job_id)
 
     def _request(self, method: str, path: str, **kwargs: Any):
         url = f"{self.base_url}{path}"
@@ -125,9 +142,16 @@ class EncoderClient:
 
         if response.status_code >= 400:
             payload = _json_or_empty(response)
+            code = payload.get("code", "unknown")
+            if payload.get("reason"):
+                reason = payload["reason"]
+            elif response.status_code == 404 and code == "job_not_found":
+                reason = "Encoder has no record of this job"
+            else:
+                reason = f"HTTP {response.status_code}"
             raise EncoderRejected(
-                code=payload.get("code", "unknown"),
-                reason=payload.get("reason", f"HTTP {response.status_code}"),
+                code=code,
+                reason=reason,
                 status=response.status_code,
                 detail=payload,
                 retry_after=_retry_after(response),
