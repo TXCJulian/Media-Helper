@@ -1073,6 +1073,13 @@ class EncodeQueue:
                     return
                 if attempt is None:
                     attempt = job.attempts
+                logs = self._store.logs
+                if logs is not None and logs.has_remote_section(job_id, remote_id):
+                    # A crash between the append and the marker: the section
+                    # is already stored. Only release and mark.
+                    self._client.delete(remote_id)
+                    self._store.mark_log_collected(job_id, remote_id)
+                    return
                 try:
                     text = self._client.log(remote_id)
                 except EncoderRejected as exc:
@@ -1086,7 +1093,7 @@ class EncodeQueue:
                     text = "(log not available from this encoder)"
                 logs = self._store.logs
                 if logs is not None:
-                    logs.append_attempt(job_id, attempt, note, text)
+                    logs.append_attempt(job_id, attempt, note, text, remote_id)
                     if self._store.get_job(job_id) is None:
                         # Deleted while we were fetching: nothing will ever
                         # clean this file up, so do it here.

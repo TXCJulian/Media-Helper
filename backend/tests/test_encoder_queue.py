@@ -908,7 +908,7 @@ def test_completed_job_log_is_collected_then_remote_deleted(env, tmp_path):
     _wait(lambda: store.get_job(fetched.id).log_collected_remote_id == "remote-1")
     assert client.calls == [("log", "remote-1"), ("delete", "remote-1")]
     text = store.logs.read(fetched.id)
-    assert "=== Attempt 1 (completed) ===" in text
+    assert "=== Attempt 1 (completed) [remote" in text
     assert "hb log" in text
     assert store.get_job(fetched.id).stage == "done"
 
@@ -926,7 +926,7 @@ def test_failed_job_log_is_collected(env, tmp_path):
     finally:
         q.stop()
     assert store.get_job(job.id).stage == "failed"
-    assert "=== Attempt 1 (failed: boom) ===" in store.logs.read(job.id)
+    assert "=== Attempt 1 (failed: boom) [remote" in store.logs.read(job.id)
     assert client.calls == [("log", "remote-1"), ("delete", "remote-1")]
 
 
@@ -986,7 +986,7 @@ def test_recover_collects_uncollected_terminal_jobs(env, tmp_path):
         _wait(lambda: store.get_job(job.id).log_collected_remote_id == "remote-9")
     finally:
         q.stop()
-    assert "=== Attempt 1 (failed: bad) ===" in store.logs.read(job.id)
+    assert "=== Attempt 1 (failed: bad) [remote" in store.logs.read(job.id)
     assert client.calls == [("log", "remote-9"), ("delete", "remote-9")]
 
 
@@ -1148,8 +1148,8 @@ def test_poll_404_resubmits_instead_of_failing(env, tmp_path):
     assert fetched.remote_job_id == "remote-2"
     assert source.read_bytes() == b"E" * 1024
     text = store.logs.read(job.id)
-    assert "=== Attempt 1 (interrupted: No job 'remote-1') ===" in text
-    assert "=== Attempt 2 (completed) ===" in text
+    assert "=== Attempt 1 (interrupted: No job 'remote-1') [remote" in text
+    assert "=== Attempt 2 (completed) [remote" in text
     assert ("delete", "remote-2") in client.calls
 
 
@@ -1255,7 +1255,7 @@ def test_published_output_is_swapped_instead_of_resubmitted(env, tmp_path):
     assert client.submit_attempts == 0
     assert source.read_bytes() == b"E" * 1024
     assert store.get_job(job.id).attempts == 1
-    assert ("=== Attempt 1 (completed (reused finished output)) ==="
+    assert ("=== Attempt 1 (completed (reused finished output)) [remote"
             in store.logs.read(job.id))
     assert store.uncollected_terminal_jobs() == []
 
@@ -1324,5 +1324,62 @@ def test_collect_retry_keeps_the_attempt_it_started_with(env, tmp_path, monkeypa
     for timer in held:
         timer.cancel()
     text = store.logs.read(job.id)
-    assert "=== Attempt 1 (interrupted: lost) ===" in text
+    assert "=== Attempt 1 (interrupted: lost) [remote" in text
     assert "Attempt 2" not in text
+
+
+def test_stale_collect_retry_does_not_roll_the_marker_back(env, tmp_path):
+    """The old attempt's retry lands after the new attempt was collected."""
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-2")
+    store.set_stage(job.id, "done")
+    q = _queue(store, client)
+    q._collect(job.id, "remote-2", "completed")
+    assert store.get_job(job.id).log_collected_remote_id == "remote-2"
+    q._collect(job.id, "remote-1", "interrupted: lost")
+    q.stop()
+    assert store.get_job(job.id).log_collected_remote_id == "remote-2"
+    assert store.uncollected_terminal_jobs() == []
+
+
+def test_collect_after_crash_between_append_and_mark_is_idempotent(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "done")
+    store.logs.append_attempt(job.id, 1, "completed", "hb log", "remote-1")
+    before = store.logs.read(job.id)
+    q = _queue(store, client)
+    q._collect(job.id, "remote-1", "completed")
+    q.stop()
+    assert store.logs.read(job.id) == before
+    assert ("delete", "remote-1") in client.calls
+    assert ("log", "remote-1") not in client.calls
+    assert store.get_job(job.id).log_collected_remote_id == "remote-1"
+
+
+def test_published_output_is_reused_when_404_hits_mid_poll(env, tmp_path):
+    store = _with_logs(env, tmp_path)
+    _, client, movies, source, _ = env
+    encoded = movies / ".hbenc-remote-1.mkv"
+    encoded.write_bytes(b"E" * 1024)
+
+    def poll(remote_id):
+        client.polls.append(remote_id)
+        raise _gone(remote_id)
+
+    client.poll = poll
+    q = _queue(store, client)
+    job = store.create_job(str(source))
+    q.plan(job.id)
+    q.start()
+    try:
+        _wait(lambda: store.get_job(job.id).stage == "done")
+    finally:
+        q.stop()
+    assert client.submit_attempts == 1
+    assert source.read_bytes() == b"E" * 1024
+    assert store.get_job(job.id).attempts == 1

@@ -1,7 +1,7 @@
 """Per-job HandBrake log files kept on the media-helper side.
 
 One text file per media-helper job id. A job that is retried appends a new
-``=== Attempt N (<note>) ===`` section instead of replacing the earlier ones,
+``=== Attempt N (<note>) [remote <id>] ===`` section instead of replacing the earlier ones,
 so the log of a failed attempt survives the retry that follows it. The file is
 removed together with its job row (user delete or TTL purge).
 """
@@ -35,9 +35,32 @@ class JobLogs:
         except (ValueError, FileNotFoundError):
             return None
 
-    def append_attempt(self, job_id: str, attempt: int, note: str, text: str) -> None:
+    @staticmethod
+    def _marker(remote_id: str) -> str:
+        return f"[remote {remote_id}] ===\n"
+
+    def has_remote_section(self, job_id: str, remote_id: str) -> bool:
+        """True if the file already holds the section of this remote job."""
+        text = self.read(job_id)
+        if not text:
+            return False
+        marker = self._marker(remote_id)
+        return any(
+            line.startswith("=== Attempt ") and (line + "\n").endswith(" " + marker)
+            for line in text.split("\n")
+        )
+
+    def append_attempt(
+        self,
+        job_id: str,
+        attempt: int,
+        note: str,
+        text: str,
+        remote_id: str | None = None,
+    ) -> None:
         path = self.path(job_id)
-        section = f"=== Attempt {attempt} ({note}) ===\n{text.rstrip()}\n\n"
+        tag = f" [remote {remote_id}]" if remote_id else ""
+        section = f"=== Attempt {attempt} ({note}){tag} ===\n{text.rstrip()}\n\n"
         with self._lock:
             os.makedirs(self._dir, exist_ok=True)
             existing = self.read(job_id) or ""

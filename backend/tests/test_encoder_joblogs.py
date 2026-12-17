@@ -23,3 +23,12 @@ def test_delete_missing_is_noop(tmp_path):
     logs.append_attempt("j1", 1, "x", "y")
     logs.delete("j1")
     assert not logs.exists("j1")
+
+
+def test_has_remote_section_matches_only_that_remote_id(tmp_path):
+    logs = JobLogs(str(tmp_path / "logs"))
+    logs.append_attempt("j1", 2, "completed", "out", "abc")
+    assert logs.read("j1").startswith("=== Attempt 2 (completed) [remote abc] ===\n")
+    assert logs.has_remote_section("j1", "abc")
+    assert not logs.has_remote_section("j1", "ab")
+    assert not logs.has_remote_section("j2", "abc")

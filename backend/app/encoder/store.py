@@ -455,7 +455,16 @@ class EncoderStore:
         self._update(job_id, attempts=1)
 
     def mark_log_collected(self, job_id: str, remote_job_id: str) -> None:
-        self._update(job_id, log_collected_remote_id=remote_job_id)
+        """Record that this remote id's log is stored. Only applies while it
+        is still the job's current remote id: a late retry for an older
+        attempt must not roll the marker back."""
+        with self._lock:
+            self._conn.execute(
+                "UPDATE jobs SET log_collected_remote_id = ?, "
+                "updated_at = datetime('now') WHERE id = ? AND remote_job_id = ?",
+                (remote_job_id, job_id, remote_job_id),
+            )
+            self._conn.commit()
 
     def uncollected_terminal_jobs(self) -> list[Job]:
         """Done/failed jobs whose encoder-side log has not been pulled yet."""
