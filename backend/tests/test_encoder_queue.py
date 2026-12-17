@@ -1029,6 +1029,22 @@ def test_collect_publishes_job_after_log_is_stored(env, tmp_path):
     assert payloads and payloads[-1]["has_log"] is True
 
 
+def test_collect_publishes_again_after_the_collected_mark(env, tmp_path):
+    """The last event carries the updated_at the mark wrote, so a card that
+    already loaded the log sees a change and re-fetches it."""
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "done")
+    q = _queue(store, client)
+    received = q.events.subscribe()
+    q._collect(job.id, "remote-1", "completed")
+    payloads = [received.get_nowait() for _ in range(received.qsize())]
+    assert len(payloads) >= 2
+    assert payloads[-1]["updated_at"] == store.get_job(job.id).updated_at
+
+
 def test_collect_job_gone_writes_no_log_and_marks_collected(env, tmp_path):
     store = _with_logs(env, tmp_path)
     _, client, _, source, _ = env
@@ -1053,6 +1069,24 @@ def test_old_encoder_without_log_route_still_writes_note(env, tmp_path):
     q = _queue(store, client)
     q._collect(job.id, "remote-1", "completed")
     assert "(log not available from this encoder)" in store.logs.read(job.id)
+
+
+def test_job_without_log_gets_never_started_note(env, tmp_path):
+    """log_not_found: the encode failed before HandBrake ran (missing source,
+    path not allowed). Not the old-encoder note, and still released."""
+    store = _with_logs(env, tmp_path)
+    _, client, _, source, _ = env
+    job = store.create_job(str(source))
+    store.set_remote_job(job.id, "remote-1")
+    store.set_stage(job.id, "failed")
+    client.log_error = EncoderRejected("log_not_found", "No log", 404)
+    q = _queue(store, client)
+    q._collect(job.id, "remote-1", "failed: source missing")
+    text = store.logs.read(job.id)
+    assert "(no log: the encode never started)" in text
+    assert "from this encoder" not in text
+    assert ("delete", "remote-1") in client.calls
+    assert store.get_job(job.id).log_collected_remote_id == "remote-1"
 
 
 def test_recovery_scan_of_historical_rows_creates_no_logs(env, tmp_path):

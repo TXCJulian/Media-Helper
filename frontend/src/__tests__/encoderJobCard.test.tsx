@@ -79,6 +79,43 @@ describe('EncoderJobCard', () => {
     spy.mockRestore()
   })
 
+  it('re-fetches an open log when the job changes', async () => {
+    const spy = vi
+      .spyOn(api, 'fetchEncoderJobLog')
+      .mockResolvedValueOnce('=== Attempt 1 (failed: boom) ===\nold')
+      .mockResolvedValueOnce('=== Attempt 1 (failed: boom) ===\nold\n=== Attempt 2 (completed) ===\nnew')
+    const props = { onApprove: vi.fn(), onDelete: vi.fn() }
+    const first = job({ stage: 'failed', has_log: true })
+    const { rerender } = render(<EncoderJobCard job={first} {...props} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show encode log' }))
+    expect((await screen.findByLabelText('Encode log')).textContent).toContain('old')
+    rerender(<EncoderJobCard job={{ ...first }} {...props} />)
+    expect(spy).toHaveBeenCalledTimes(1)
+    rerender(
+      <EncoderJobCard job={job({ stage: 'done', has_log: true, updated_at: '2026-08-17T09:00:00Z' })} {...props} />,
+    )
+    await waitFor(() => expect(screen.getByLabelText('Encode log').textContent).toContain('Attempt 2'))
+    expect(spy).toHaveBeenCalledTimes(2)
+    spy.mockRestore()
+  })
+
+  it('drops a cached log when the job changes while the panel is closed', async () => {
+    const spy = vi.spyOn(api, 'fetchEncoderJobLog').mockResolvedValueOnce('old').mockResolvedValueOnce('new')
+    const props = { onApprove: vi.fn(), onDelete: vi.fn() }
+    const { rerender } = render(<EncoderJobCard job={job({ stage: 'failed', has_log: true })} {...props} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show encode log' }))
+    expect((await screen.findByLabelText('Encode log')).textContent).toBe('old')
+    fireEvent.click(screen.getByRole('button', { name: 'Hide encode log' }))
+    rerender(
+      <EncoderJobCard job={job({ stage: 'failed', has_log: true, updated_at: '2026-08-17T09:00:00Z' })} {...props} />,
+    )
+    expect(spy).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Show encode log' }))
+    await waitFor(() => expect(screen.getByLabelText('Encode log').textContent).toBe('new'))
+    expect(spy).toHaveBeenCalledTimes(2)
+    spy.mockRestore()
+  })
+
   it('shows the fetch error', async () => {
     const spy = vi.spyOn(api, 'fetchEncoderJobLog').mockRejectedValue(new Error('Log not found'))
     render(

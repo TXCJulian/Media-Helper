@@ -235,13 +235,25 @@ def test_log_job_not_found_raises(client, monkeypatch):
 
 
 @pytest.mark.parametrize("payload", [
-    {"code": "log_not_found", "reason": "No log for job abc"},
     {"code": "error", "reason": "Not Found"},
+    {"detail": "Not Found"},
 ])
-def test_log_404_returns_none(client, monkeypatch, payload):
+def test_log_404_without_log_route_returns_none(client, monkeypatch, payload):
+    """An older encoder has no /log route: a generic 404."""
     monkeypatch.setattr(client_mod.requests, "get",
                         lambda *a, **k: _Response(404, payload))
     assert client.log("abc") is None
+
+
+def test_log_not_found_raises(client, monkeypatch):
+    """The job exists but never got a log: not an old encoder."""
+    monkeypatch.setattr(
+        client_mod.requests, "get",
+        lambda *a, **k: _Response(404, {"code": "log_not_found", "reason": "No log"}),
+    )
+    with pytest.raises(EncoderRejected) as exc:
+        client.log("abc")
+    assert exc.value.code == "log_not_found"
 
 
 def test_delete_404_is_false_not_error(client, monkeypatch):

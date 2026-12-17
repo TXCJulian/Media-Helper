@@ -96,20 +96,46 @@ export default function EncoderJobCard({
     return () => URL.revokeObjectURL(url)
   }, [log])
   const hasLog = (job.stage === 'done' || job.stage === 'failed') && job.has_log
+  // Bumped whenever the cached log goes stale, so a fetch that was already in
+  // flight cannot overwrite the newer state when it resolves.
+  const logGeneration = useRef(0)
+  const loadLog = () => {
+    logRequested.current = true
+    const generation = logGeneration.current
+    setLogLoading(true)
+    setLogError(null)
+    fetchEncoderJobLog(job.job_id)
+      .then((text) => {
+        if (generation === logGeneration.current) setLog(text)
+      })
+      .catch((err: unknown) => {
+        if (generation !== logGeneration.current) return
+        logRequested.current = false
+        setLogError(err instanceof Error ? err.message : 'Failed to load log')
+      })
+      .finally(() => {
+        if (generation === logGeneration.current) setLogLoading(false)
+      })
+  }
+  // A later attempt (reprocess, resubmit) appends to the stored log: drop the
+  // cached copy when the job changes, and reload it if the panel is open.
+  const logKey = `${job.stage}|${job.updated_at}|${job.has_log}`
+  const lastLogKey = useRef(logKey)
+  useEffect(() => {
+    if (lastLogKey.current === logKey) return
+    lastLogKey.current = logKey
+    logGeneration.current += 1
+    logRequested.current = false
+    setLog(null)
+    setLogLoading(false)
+    if (showLog && hasLog) loadLog()
+    // Keyed on the job's state only; loadLog reads refs and job.job_id.
+  }, [logKey])
   const toggleLog = () => {
     const next = !showLog
     setShowLog(next)
     if (!next || logRequested.current) return
-    logRequested.current = true
-    setLogLoading(true)
-    setLogError(null)
-    fetchEncoderJobLog(job.job_id)
-      .then(setLog)
-      .catch((err: unknown) => {
-        logRequested.current = false
-        setLogError(err instanceof Error ? err.message : 'Failed to load log')
-      })
-      .finally(() => setLogLoading(false))
+    loadLog()
   }
   const terminal = TERMINAL_PILL[job.stage]
   const reviewLabel = REVIEW_LABEL[job.stage]

@@ -1088,7 +1088,12 @@ class EncodeQueue:
                         # collect or release. No placeholder log.
                         self._store.mark_log_collected(job_id, remote_id)
                         return
-                    raise
+                    if exc.status == 404 and exc.code == "log_not_found":
+                        # Failed before HandBrake ran (missing source, path
+                        # not allowed, staging file not claimable).
+                        text = "(no log: the encode never started)"
+                    else:
+                        raise
                 if text is None:
                     text = "(log not available from this encoder)"
                 logs = self._store.logs
@@ -1103,6 +1108,10 @@ class EncodeQueue:
                 appended = True
             self._client.delete(remote_id)
             self._store.mark_log_collected(job_id, remote_id)
+            if appended:
+                # The mark bumped updated_at: tell open cards the stored
+                # log changed, so a panel that already loaded it re-fetches.
+                self._publish(job_id)
         except EncoderUnreachable:
             logger.info("Encoder unreachable collecting log for %s; retrying", job_id)
             # If the log was already stored, only the release needs repeating.

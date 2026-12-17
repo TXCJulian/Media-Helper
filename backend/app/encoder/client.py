@@ -108,13 +108,14 @@ class EncoderClient:
         return _json_or_empty(self._request("get", f"/jobs/{remote_job_id}"))
 
     def log(self, remote_job_id: str) -> str | None:
-        """The job's HandBrake log, or None if the log or the route (an older
-        encoder) does not exist. Raises EncoderRejected (code job_not_found)
-        when the encoder no longer has the job at all."""
+        """The job's HandBrake log, or None if the route does not exist (an
+        older encoder). Raises EncoderRejected with code job_not_found when
+        the encoder no longer has the job, and log_not_found when the job
+        exists but never got a log (it failed before HandBrake started)."""
         try:
             response = self._request("get", f"/jobs/{remote_job_id}/log")
         except EncoderRejected as exc:
-            if exc.status == 404 and exc.code != "job_not_found":
+            if exc.status == 404 and exc.code not in ("job_not_found", "log_not_found"):
                 return None
             raise
         return response.text
