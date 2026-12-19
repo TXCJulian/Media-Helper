@@ -329,7 +329,6 @@ def content_duration(filepath: str, info: dict) -> float:
     container = str(info.get("container") or "")
     if start <= _START_TIME_TOLERANCE or "matroska" not in container:
         return duration
-    # Past the end is fine: the seek lands on the last keyframe.
     try:
         cache_key: tuple | None = (filepath, os.path.getmtime(filepath), duration, start)
     except OSError:
@@ -339,6 +338,7 @@ def content_duration(filepath: str, info: dict) -> float:
             cached = _content_duration_cache.get(cache_key)
         if cached is not None:
             return cached
+    # Past the end is fine: the seek lands on the last keyframe.
     seek = max(0.0, start + duration - _END_PROBE_WINDOW)
     cmd = [
         "ffprobe",
