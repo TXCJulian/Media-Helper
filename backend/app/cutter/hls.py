@@ -239,6 +239,9 @@ class HlsSession:
         self.ended: dict[str, int] = {}
         # (monotonic time, first segment, last segment) of the last failed run.
         self.failure: tuple[float, int, int] | None = None
+        # Where the last clean run that stopped short of the end stopped,
+        # per rendition; a second identical stop confirms the end there.
+        self.suspect_ends: dict[str, int] | None = None
         self.cond = threading.Condition()
         self.run: _Run | None = None
         self.closed = False
@@ -312,8 +315,13 @@ def get_session(job_id: str, filepath: str, info: dict) -> HlsSession:
             session = _sessions.get(key)
         if session is not None:
             return session
-        content = content_duration(filepath, info)
+        try:
+            content = content_duration(filepath, info)
+        except BaseException:
+            _drop_create_lock(key, create_lock)
+            raise
         if segment_count(content) <= 0:
+            _drop_create_lock(key, create_lock)
             raise ValueError("Source has no playable duration")
         out_dir = os.path.join(job_dir, "hls", key[1])
         # Under the registry lock: a delete marks the job before it closes
@@ -322,6 +330,10 @@ def get_session(job_id: str, filepath: str, info: dict) -> HlsSession:
         # finished while content_duration ran has cleared its flag, but the
         # folder is gone by then.
         with _registry_lock:
+            # A creator that waited on a dropped lock may race a newer one.
+            existing = _sessions.get(key)
+            if existing is not None:
+                return existing
             if _job_is_deleting(job_id):
                 raise ValueError(f"Job is being deleted: {job_id}")
             if not os.path.isdir(job_dir):
@@ -330,6 +342,13 @@ def get_session(job_id: str, filepath: str, info: dict) -> HlsSession:
             session = HlsSession(job_id, filepath, info, out_dir, renditions, content)
             _sessions[key] = session
         return session
+
+
+def _drop_create_lock(key: tuple[str, str], lock: threading.Lock) -> None:
+    """Forget the creation lock of a session whose creation failed."""
+    with _registry_lock:
+        if _create_locks.get(key) is lock and key not in _sessions:
+            del _create_locks[key]
 
 
 def find_session(job_id: str, filepath: str) -> HlsSession | None:
@@ -518,12 +537,15 @@ def _empty_segment_path(session: HlsSession) -> str:
 def _record_stream_ends(session: HlsSession, run: _Run) -> bool:
     """After a clean exit: note each rendition that ended before the grid end.
 
-    Only a run that reached the end of the source proves anything: at least
-    one rendition wrote the last segment.  Then the segment another rendition
+    A run that reached the end of the source proves it: at least one
+    rendition wrote the last segment.  Then the segment another rendition
     would have written next (and anything after it) does not exist for that
     stream.  ffmpeg can also exit 0 early (a short read from network storage,
-    a damaged section); such a run proves nothing and False is returned.
-    Caller has promoted the run's final segments.
+    a damaged section), so a clean run that stopped short of the end only
+    counts once a second one stops at the same positions (a file reporting
+    more length than it has, e.g. MPEG-TS estimated from its bitrate).  An
+    unconfirmed stop returns False.  Caller has promoted the run's final
+    segments.
     """
     ends: dict[str, int] = {}
     with run.lock:
@@ -532,7 +554,15 @@ def _record_stream_ends(session: HlsSession, run: _Run) -> bool:
             for rendition in session.renditions
         )
         if not reached_end:
-            return False
+            stops = {
+                rendition: run.next.get(rendition, run.start)
+                for rendition in session.renditions
+            }
+            with _registry_lock:
+                confirmed = session.suspect_ends == stops
+                session.suspect_ends = None if confirmed else stops
+            if not confirmed:
+                return False
         for rendition in session.renditions:
             pos = run.next.get(rendition, run.start)
             if pos >= session.segment_count:
@@ -810,7 +840,9 @@ def _monitor(session: HlsSession, run: _Run, drainer: threading.Thread | None) -
                 job_id,
                 run.start,
             )
-        if not intentional and (rc != 0 or truncated):
+        # An unconfirmed clean stop is retried at once (a second identical
+        # stop ends the stream); only error exits wait out the backoff.
+        if not intentional and rc != 0:
             with run.lock:
                 last = max(run.produced.values(), default=run.start - 1)
             with _registry_lock:

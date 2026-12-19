@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,11 @@ _END_PROBE_WINDOW = 10.0
 # ffprobe (seen with 9.1) sometimes prints no packets for -read_intervals
 # while exiting 0; a retry reads them.
 _END_PROBE_ATTEMPTS = 3
+# Measured content lengths by (path, mtime, probed duration, start time):
+# /cutter/probe and the HLS session both need it for the same file.
+_content_duration_cache: dict[tuple, float] = {}
+_content_duration_lock = threading.Lock()
+_CONTENT_DURATION_CACHE_MAX = 256
 
 
 # File extensions browsers can play natively
@@ -324,6 +330,15 @@ def content_duration(filepath: str, info: dict) -> float:
     if start <= _START_TIME_TOLERANCE or "matroska" not in container:
         return duration
     # Past the end is fine: the seek lands on the last keyframe.
+    try:
+        cache_key: tuple | None = (filepath, os.path.getmtime(filepath), duration, start)
+    except OSError:
+        cache_key = None
+    if cache_key is not None:
+        with _content_duration_lock:
+            cached = _content_duration_cache.get(cache_key)
+        if cached is not None:
+            return cached
     seek = max(0.0, start + duration - _END_PROBE_WINDOW)
     cmd = [
         "ffprobe",
@@ -340,7 +355,13 @@ def content_duration(filepath: str, info: dict) -> float:
     for attempt in range(1, _END_PROBE_ATTEMPTS + 1):
         end = _measure_end(cmd, filepath)
         if end > start:
-            return end - start
+            measured = end - start
+            if cache_key is not None:
+                with _content_duration_lock:
+                    if len(_content_duration_cache) >= _CONTENT_DURATION_CACHE_MAX:
+                        _content_duration_cache.pop(next(iter(_content_duration_cache)))
+                    _content_duration_cache[cache_key] = measured
+            return measured
         logger.debug(
             "End probe of %s found no packets (attempt %d)", filepath, attempt
         )

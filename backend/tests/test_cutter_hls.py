@@ -479,3 +479,31 @@ def test_probe_route_reports_content_duration_for_hls(client, tmp_path, monkeypa
     assert resp.status_code == 200
     assert resp.json()["needs_hls"] is True
     assert resp.json()["duration"] == 100.0
+
+
+def test_content_duration_is_measured_once_per_file(tmp_path, monkeypatch):
+    # /cutter/probe and the HLS session both need it; the slow MKV
+    # measurement (up to ~90 s) must not run twice.
+    monkeypatch.setattr(probe, "_content_duration_cache", {})
+    media = tmp_path / "x.mkv"
+    media.write_bytes(b"demo")
+    calls = []
+    out = "0,11.360000,0.040000\n"
+    monkeypatch.setattr(subprocess, "run", _packets_run(out, calls))
+    info = {"duration": 11.423, "start_time": 1.4, "container": "matroska,webm"}
+    first = content_duration(str(media), info)
+    assert content_duration(str(media), dict(info)) == first
+    assert len(calls) == 1
+
+
+def test_content_duration_fallback_is_not_cached(tmp_path, monkeypatch):
+    monkeypatch.setattr(probe, "_content_duration_cache", {})
+    media = tmp_path / "x.mkv"
+    media.write_bytes(b"demo")
+    calls = []
+    monkeypatch.setattr(subprocess, "run", _packets_run("", calls, returncode=1))
+    info = {"duration": 11.4, "start_time": 1.4, "container": "matroska,webm"}
+    content_duration(str(media), info)
+    first_calls = len(calls)
+    content_duration(str(media), info)
+    assert len(calls) == 2 * first_calls
