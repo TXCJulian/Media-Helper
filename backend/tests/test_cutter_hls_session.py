@@ -738,31 +738,64 @@ def test_failed_delete_leaves_job_usable(env, monkeypatch):
 
 def test_tail_never_written_ends_after_two_identical_clean_exits(env, monkeypatch):
     # An MPEG-TS file can report more length than it has: no run reaches the
-    # last segment.  Two clean runs that stop at the same position confirm
-    # the end there, and the player gets empty segments instead of 503s.
-    monkeypatch.setattr(hls, "FAILURE_BACKOFF_SECONDS", 10)
+    # last segment.  Two clean runs that stop at the same position, at least
+    # the backoff apart, confirm the end there, and the player gets empty
+    # segments instead of 503s.
+    monkeypatch.setattr(hls, "FAILURE_BACKOFF_SECONDS", 0.5)
     session = env.new_session()  # 1000 segments
-    for attempt in range(2):
+
+    def attempt(index):
         req = request(session, 990)
-        assert wait_until(lambda: len(env.procs) == attempt + 1)
-        assert env.procs[attempt].start == 990
-        env.procs[attempt].finish(0)  # wrote nothing
+        assert wait_until(lambda: len(env.procs) == index + 1)
+        assert env.procs[index].start == 990
+        env.procs[index].finish(0)  # wrote nothing
         req.join(2)
-        if attempt == 0:
-            # One clean stop short of the end proves nothing yet.
-            assert isinstance(req.error, SegmentUnavailable)
-        else:
-            # The second identical stop confirms the end: served empty.
-            assert req.error is None, req.error
-            with open(req.result, "rb") as f:
-                assert f.read() == hls.EMPTY_SEGMENT
         assert wait_until(lambda: session.run.exited)
+        return req
+
+    # One clean stop short of the end proves nothing yet: retried at once.
+    assert isinstance(attempt(0).error, SegmentUnavailable)
+    # The same stop right away may be one storage outage: not confirmed, and
+    # the position waits out the backoff instead of restarting again.
+    assert isinstance(attempt(1).error, SegmentUnavailable)
+    with pytest.raises(SegmentUnavailable):
+        get_segment_path(session, "video", 990)
+    assert len(env.procs) == 2
+    assert session.ended == {}
+    # After the backoff the same stop confirms the end: served empty.
+    time.sleep(0.6)
+    req = attempt(2)
+    assert req.error is None, req.error
+    with open(req.result, "rb") as f:
+        assert f.read() == hls.EMPTY_SEGMENT
     with open(get_segment_path(session, "video", 990), "rb") as f:
         assert f.read() == hls.EMPTY_SEGMENT
     with open(get_segment_path(session, "audio1", 995), "rb") as f:
         assert f.read() == hls.EMPTY_SEGMENT
-    assert len(env.procs) == 2
+    assert len(env.procs) == 3
     assert not os.path.exists(cache_path(session, 990))
+
+
+def test_short_storage_outage_does_not_end_the_stream(env, monkeypatch):
+    # ffmpeg may treat an NFS/SMB read error as end of file and exit 0 without
+    # writing anything.  Two such runs within one outage are no proof: once
+    # the storage is back the segment is encoded normally.
+    monkeypatch.setattr(hls, "FAILURE_BACKOFF_SECONDS", 0.5)
+    session = env.new_session()
+    for index in range(2):
+        req = request(session, 100)
+        assert wait_until(lambda: len(env.procs) == index + 1)
+        env.procs[index].finish(0)  # outage: wrote nothing
+        req.join(2)
+        assert isinstance(req.error, SegmentUnavailable)
+        assert wait_until(lambda: session.run.exited)
+    time.sleep(0.6)
+    req = request(session, 100)
+    assert wait_until(lambda: len(env.procs) == 3)
+    produce(env.procs[2], 100, 101)  # storage is back
+    req.join(2)
+    assert req.error is None and req.result == cache_path(session, 100)
+    assert session.ended == {}
 
 
 def test_failed_session_creation_drops_its_lock(env, monkeypatch):

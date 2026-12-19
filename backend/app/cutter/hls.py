@@ -241,7 +241,8 @@ class HlsSession:
         self.failure: tuple[float, int, int] | None = None
         # Where the last clean run that stopped short of the end stopped,
         # per rendition; a second identical stop confirms the end there.
-        self.suspect_ends: dict[str, int] | None = None
+        # Stop positions of the last clean run that ended short, and when.
+        self.suspect_ends: tuple[dict[str, int], float] | None = None
         self.cond = threading.Condition()
         self.run: _Run | None = None
         self.closed = False
@@ -543,7 +544,10 @@ def _record_stream_ends(session: HlsSession, run: _Run) -> bool:
     stream.  ffmpeg can also exit 0 early (a short read from network storage,
     a damaged section), so a clean run that stopped short of the end only
     counts once a second one stops at the same positions (a file reporting
-    more length than it has, e.g. MPEG-TS estimated from its bitrate).  An
+    more length than it has, e.g. MPEG-TS estimated from its bitrate).  The
+    second run must start at least FAILURE_BACKOFF_SECONDS after the first
+    stop, so both cannot fall inside one storage outage; an identical stop
+    that comes sooner puts the position in backoff until then.  An
     unconfirmed stop returns False.  Caller has promoted the run's final
     segments.
     """
@@ -559,10 +563,18 @@ def _record_stream_ends(session: HlsSession, run: _Run) -> bool:
                 for rendition in session.renditions
             }
             with _registry_lock:
-                confirmed = session.suspect_ends == stops
-                session.suspect_ends = None if confirmed else stops
-            if not confirmed:
-                return False
+                suspect = session.suspect_ends
+                if suspect is None or suspect[0] != stops:
+                    session.suspect_ends = (stops, time.monotonic())
+                    return False
+                suspected_at = suspect[1]
+                if (run.spawned_at or 0.0) - suspected_at < FAILURE_BACKOFF_SECONDS:
+                    # Too soon to rule out one outage: wait out the backoff
+                    # from the first stop, then try once more.
+                    last = max(stops.values()) - 1
+                    session.failure = (suspected_at, run.start, max(last, run.start))
+                    return False
+                session.suspect_ends = None
         for rendition in session.renditions:
             pos = run.next.get(rendition, run.start)
             if pos >= session.segment_count:
@@ -840,8 +852,9 @@ def _monitor(session: HlsSession, run: _Run, drainer: threading.Thread | None) -
                 job_id,
                 run.start,
             )
-        # An unconfirmed clean stop is retried at once (a second identical
-        # stop ends the stream); only error exits wait out the backoff.
+        # A first clean stop short of the end is retried at once; an identical
+        # stop needs the backoff between them to end the stream (see
+        # _record_stream_ends).  Error exits always wait out the backoff.
         if not intentional and rc != 0:
             with run.lock:
                 last = max(run.produced.values(), default=run.start - 1)
