@@ -7,17 +7,17 @@ export const SOURCE_MEDIUM_STYLE: Record<
   uhd: {
     label: 'UHD Blu-ray',
     className: 'source-uhd',
-    pillClassName: 'bg-black text-white/85 ring-1 ring-inset ring-white/20',
+    pillClassName: 'bg-black text-white/90 ring-1 ring-inset ring-white/25',
   },
   bluray: {
     label: 'Blu-ray',
     className: 'source-bluray',
-    pillClassName: 'bg-blue-500/20 text-blue-300',
+    pillClassName: 'bg-[rgba(37,99,235,0.32)] text-[#bfd5ff]',
   },
   dvd: {
     label: 'DVD',
     className: 'source-dvd',
-    pillClassName: 'bg-slate-200/15 text-slate-200',
+    pillClassName: 'bg-[rgba(203,213,225,0.18)] text-[#e2e8f0]',
   },
 }
 
