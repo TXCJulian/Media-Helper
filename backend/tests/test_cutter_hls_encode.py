@@ -453,13 +453,36 @@ def test_hw_decode_works_probes_one_frame_and_caches(monkeypatch, _decode_cache)
     assert cmd[cmd.index("-i") + 1] == "/m/a.mkv"
 
 
+def _hw_fails_sw_result(sw_returncode, calls):
+    """Hardware decode fails; software decode of the same file returns *sw_returncode*."""
+
+    def run(cmd, *_args, **_kwargs):
+        calls.append(cmd)
+        rc = 218 if "-hwaccel" in cmd else sw_returncode
+        return subprocess.CompletedProcess(cmd, rc, "", "")
+
+    return run
+
+
 def test_hw_decode_fails_on_error_exit(monkeypatch, _decode_cache):
     monkeypatch.setattr(hwaccel, "_backend", "nvidia")
     calls = []
-    monkeypatch.setattr(hwaccel.subprocess, "run", _decode_run(218, calls))
+    monkeypatch.setattr(hwaccel.subprocess, "run", _hw_fails_sw_result(0, calls))
     assert hwaccel.hw_decode_works("/m/a.mkv", "av1", "yuv420p10le") is False
-    assert hwaccel.hw_decode_works("/m/a.mkv", "av1", "yuv420p10le") is False
-    assert len(calls) == 1
+    assert hwaccel.hw_decode_works("/m/b.mkv", "av1", "yuv420p10le") is False
+    # The software check confirmed the GPU is at fault: cached after one probe.
+    assert sum("-hwaccel" in c for c in calls) == 1
+
+
+def test_hw_decode_failure_on_a_broken_file_is_not_cached(monkeypatch, _decode_cache):
+    # The first frame of this file is broken: software decoding fails too, so
+    # it says nothing about the GPU.
+    monkeypatch.setattr(hwaccel, "_backend", "nvidia")
+    calls = []
+    monkeypatch.setattr(hwaccel.subprocess, "run", _hw_fails_sw_result(1, calls))
+    assert hwaccel.hw_decode_works("/m/broken.mkv", "hevc", "yuv420p") is False
+    monkeypatch.setattr(hwaccel.subprocess, "run", _decode_run(0, calls))
+    assert hwaccel.hw_decode_works("/m/good.mkv", "hevc", "yuv420p") is True
 
 
 def test_hw_decode_key_includes_pix_fmt(monkeypatch, _decode_cache):

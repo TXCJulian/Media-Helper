@@ -498,9 +498,10 @@ def hw_decode_works(filepath: str, codec: str, pix_fmt: str) -> bool:
     cache the answer.  The probe uses the input arguments of the GPU-frame
     encode path (``_HW_DECODE_PROBE_ARGS``): plain ``-hwaccel cuda`` quietly
     falls back to software decoding, so it would pass for streams NVDEC
-    cannot decode.  An error counts as "no" and is cached; a timeout counts
-    as "no" for this call only (a slow file on network storage says nothing
-    about the GPU).
+    cannot decode.  An error counts as "no"; it is cached only when the
+    same frame decodes in software, which puts the fault on the GPU (a broken
+    first frame says nothing about it).  A timeout counts as "no" for this
+    call only (a slow file on network storage says nothing about the GPU).
     """
     _ensure_detected()
     backend = _backend
@@ -559,6 +560,10 @@ def hw_decode_works(filepath: str, codec: str, pix_fmt: str) -> bool:
             ok = False
             detail = [str(e)]
             cache = True
+        if not ok and cache:
+            cache = _software_decode_works(filepath)
+            if not cache:
+                detail = [f"{detail[0] if detail else 'error'} (file also fails in software; not cached)"]
         if cache:
             with _hw_decode_lock:
                 _hw_decode_ok[key] = ok
@@ -573,6 +578,41 @@ def hw_decode_works(filepath: str, codec: str, pix_fmt: str) -> bool:
             detail[0] if detail else "no detail",
         )
     return ok
+
+
+def _software_decode_works(filepath: str) -> bool:
+    """Return True if the first video frame of *filepath* decodes on the CPU."""
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-xerror",
+        "-i",
+        filepath,
+        "-map",
+        "0:v:0",
+        "-frames:v",
+        "1",
+        "-f",
+        "null",
+        "-",
+    ]
+    try:
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=_HW_DECODE_PROBE_TIMEOUT,
+            stdin=subprocess.DEVNULL,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
 
 
 def build_video_encode_args(

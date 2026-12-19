@@ -167,6 +167,11 @@ IDLE_TIMEOUT = 60
 # A session without a running encoder and without requests for this long is
 # dropped (its cached segments stay on disk for the next session).
 SESSION_EXPIRE_SECONDS = 1800
+# After an encoder failure, requests near the failed position get a 503
+# instead of a new ffmpeg until this many seconds have passed: hls.js
+# retries a fragment up to ~16 times, and each restart could also take the
+# encoder slot of another session.
+FAILURE_BACKOFF_SECONDS = 10
 SEGMENT_WAIT_TIMEOUT = 90
 
 _POLL_SECONDS = 0.1
@@ -232,6 +237,8 @@ class HlsSession:
         # rendition -> first segment a cleanly finished run did not write:
         # that stream ends before it (guarded by ``_registry_lock``).
         self.ended: dict[str, int] = {}
+        # (monotonic time, first segment, last segment) of the last failed run.
+        self.failure: tuple[float, int, int] | None = None
         self.cond = threading.Condition()
         self.run: _Run | None = None
         self.closed = False
@@ -242,7 +249,9 @@ class HlsSession:
 
 _sessions: dict[tuple[str, str], HlsSession] = {}
 _registry_lock = threading.Lock()
-_create_lock = threading.Lock()
+# One creation lock per session key: measuring a slow source must not hold
+# up the first request of other jobs or files.  Guarded by _registry_lock.
+_create_locks: dict[tuple[str, str], threading.Lock] = {}
 
 
 def _spawn(cmd: list[str], cwd: str) -> subprocess.Popen:
@@ -296,7 +305,9 @@ def get_session(job_id: str, filepath: str, info: dict) -> HlsSession:
         session = _sessions.get(key)
     if session is not None:
         return session
-    with _create_lock:
+    with _registry_lock:
+        create_lock = _create_locks.setdefault(key, threading.Lock())
+    with create_lock:
         with _registry_lock:
             session = _sessions.get(key)
         if session is not None:
@@ -436,11 +447,11 @@ def _wait_for(
         if os.path.isfile(target):
             return target
         if n is not None and n >= ended_at:
-            # The stream ended before n: a clean run covered n and wrote
-            # nothing (or nothing complete).  Restarting would write nothing
-            # again, so every retry of the player would spawn ffmpeg and get
-            # a 503; serve an empty segment instead.
-            return _write_empty_segment(target)
+            # The stream ended before n: a clean run to the end of the source
+            # covered n and wrote nothing (or nothing complete).  Restarting
+            # would write nothing again, so every retry of the player would
+            # spawn ffmpeg and get a 503; serve an empty segment instead.
+            return _empty_segment_path(session)
 
         if bound is None:
             # Only the first decision may start ffmpeg; a waiter that loses
@@ -448,6 +459,8 @@ def _wait_for(
             if active and _covers(run, rendition, n):
                 bound = run
             else:
+                if _in_failure_backoff(session, n):
+                    raise SegmentUnavailable("The encoder failed here; retrying shortly")
                 bound = _restart(session, run, n)
                 continue
         elif run is not bound:
@@ -464,7 +477,29 @@ def _wait_for(
             session.cond.wait(min(_POLL_SECONDS, remaining))
 
 
-def _write_empty_segment(target: str) -> str:
+def _in_failure_backoff(session: HlsSession, n: int | None) -> bool:
+    """Whether a run that failed near *n* is too recent to start another."""
+    with _registry_lock:
+        failure = session.failure
+    if failure is None:
+        return False
+    failed_at, first, last = failure
+    if time.monotonic() - failed_at >= FAILURE_BACKOFF_SECONDS:
+        return False
+    return n is None or first <= n <= last + RESTART_WINDOW + 1
+
+
+def _empty_segment_path(session: HlsSession) -> str:
+    """Path of an empty fragment for segments past a stream's end.
+
+    Kept out of the segment cache: the end is only known to this session (a
+    later session measures again), and the file lives in a run-prefixed
+    directory, which the next session's ``_prepare_session_dir`` removes.
+    """
+    target = os.path.join(session.out_dir, f"{_RUN_DIR_PREFIX}empty", "end.m4s")
+    if os.path.isfile(target):
+        return target
+    os.makedirs(os.path.dirname(target), exist_ok=True)
     tmp = f"{target}.{uuid.uuid4().hex[:8]}.tmp"
     try:
         with open(tmp, "wb") as f:
@@ -480,15 +515,24 @@ def _write_empty_segment(target: str) -> str:
     return target
 
 
-def _record_stream_ends(session: HlsSession, run: _Run) -> None:
+def _record_stream_ends(session: HlsSession, run: _Run) -> bool:
     """After a clean exit: note each rendition that ended before the grid end.
 
-    The run reached the end of the source; the segment it would have
-    written next (and anything after it) does not exist for that stream.
+    Only a run that reached the end of the source proves anything: at least
+    one rendition wrote the last segment.  Then the segment another rendition
+    would have written next (and anything after it) does not exist for that
+    stream.  ffmpeg can also exit 0 early (a short read from network storage,
+    a damaged section); such a run proves nothing and False is returned.
     Caller has promoted the run's final segments.
     """
     ends: dict[str, int] = {}
     with run.lock:
+        reached_end = any(
+            run.next.get(rendition, run.start) >= session.segment_count
+            for rendition in session.renditions
+        )
+        if not reached_end:
+            return False
         for rendition in session.renditions:
             pos = run.next.get(rendition, run.start)
             if pos >= session.segment_count:
@@ -498,7 +542,7 @@ def _record_stream_ends(session: HlsSession, run: _Run) -> None:
                 continue  # written but not moved into the cache: no proof
             ends[rendition] = pos
     if not ends:
-        return
+        return True
     with _registry_lock:
         for rendition, pos in ends.items():
             session.ended[rendition] = min(session.ended.get(rendition, pos), pos)
@@ -507,6 +551,7 @@ def _record_stream_ends(session: HlsSession, run: _Run) -> None:
         session.job_id,
         ", ".join(f"{r} at segment {p}" for r, p in sorted(ends.items())),
     )
+    return True
 
 
 def _restart(session: HlsSession, expected: _Run | None, n: int | None) -> _Run | None:
@@ -757,8 +802,19 @@ def _monitor(session: HlsSession, run: _Run, drainer: threading.Thread | None) -
             # A stopped run's last segment may be cut short even on exit 0.
             run.final = rc == 0 and not intentional
         _promote(session, run)
-        if run.final:
-            _record_stream_ends(session, run)
+        truncated = run.final and not _record_stream_ends(session, run)
+        if truncated:
+            logger.warning(
+                "HLS ffmpeg for job %s (from segment %d) exited cleanly before "
+                "the end of the source",
+                job_id,
+                run.start,
+            )
+        if not intentional and (rc != 0 or truncated):
+            with run.lock:
+                last = max(run.produced.values(), default=run.start - 1)
+            with _registry_lock:
+                session.failure = (time.monotonic(), run.start, last)
         shutil.rmtree(run.out_dir, ignore_errors=True)
 
         if rc == 0 or intentional:
@@ -810,6 +866,7 @@ def reap_idle_sessions(now: float | None = None) -> None:
                 and now - session.last_request > SESSION_EXPIRE_SECONDS
             ):
                 del _sessions[key]
+                _create_locks.pop(key, None)
                 session.closed = True
                 expired.append(session)
     _stop_runs(stopped)
@@ -822,6 +879,8 @@ def stop_job_sessions(job_id: str) -> None:
     stopped: list[tuple[HlsSession, _Run]] = []
     closed: list[HlsSession] = []
     with _registry_lock:
+        for key in [k for k in _create_locks if k[0] == job_id]:
+            del _create_locks[key]
         for key in [k for k in _sessions if k[0] == job_id]:
             session = _sessions.pop(key)
             session.closed = True

@@ -420,10 +420,11 @@ def test_partial_segment_not_served(env):
 def test_clean_run_without_segment_serves_empty_fragment(env):
     """A stream that ended early: no restart loop, no 503 (I3).
 
-    The run from 0 covered video segment 2 and exited cleanly without
-    writing it (ffmpeg 7.1 may write nothing at all for an empty tail).
+    The run from 0 reached the end of the source (audio wrote the last
+    segment) and exited cleanly without writing video segment 2 (ffmpeg 7.1
+    may write nothing at all for an empty tail).
     """
-    session = env.new_session()
+    session = env.new_session({**INFO, "duration": 12.0})  # 3 segments
     first = request(session, 0)
     assert wait_until(lambda: len(env.procs) == 1)
     proc = env.procs[0]
@@ -438,11 +439,92 @@ def test_clean_run_without_segment_serves_empty_fragment(env):
     assert waiting.error is None, waiting.error
     with open(waiting.result, "rb") as f:
         assert f.read() == hls.EMPTY_SEGMENT
+    # The empty fragment never goes into the shared segment cache.
+    assert waiting.result != cache_path(session, 2)
+    assert not os.path.exists(cache_path(session, 2))
     # Later requests past the stream's end never start ffmpeg either.
-    with open(get_segment_path(session, "video", 7), "rb") as f:
+    with open(get_segment_path(session, "video", 2), "rb") as f:
         assert f.read() == hls.EMPTY_SEGMENT
     assert get_segment_path(session, "audio1", 2) == cache_path(session, 2, "audio1")
     assert len(env.procs) == 1
+
+
+def test_clean_exit_short_of_the_end_is_not_the_stream_end(env, monkeypatch):
+    # ffmpeg can exit 0 after a short read (NFS/SMB) or a damaged section.
+    # That is no proof the stream ends there: later segments are encoded
+    # again instead of being served empty.
+    monkeypatch.setattr(hls, "FAILURE_BACKOFF_SECONDS", 0)
+    session = env.new_session()  # 1000 segments
+    first = request(session, 0)
+    assert wait_until(lambda: len(env.procs) == 1)
+    produce(env.procs[0], 0, 1)
+    env.procs[0].finish(0)
+    first.join(2)
+    assert wait_until(lambda: session.run.exited)
+    req = request(session, 2)
+    assert wait_until(lambda: len(env.procs) == 2)
+    assert env.procs[1].start == 2
+    produce(env.procs[1], 2, 3)
+    req.join(2)
+    assert req.error is None and req.result == cache_path(session, 2)
+    assert session.ended == {}
+
+
+def test_failed_encoder_is_not_restarted_by_player_retries(env, monkeypatch):
+    monkeypatch.setattr(hls, "FAILURE_BACKOFF_SECONDS", 0.5)
+    session = env.new_session()
+    req = request(session, 10)
+    assert wait_until(lambda: len(env.procs) == 1)
+    env.procs[0].finish(1)
+    req.join(2)
+    assert isinstance(req.error, SegmentUnavailable)
+    # hls.js retries the fragment: no new ffmpeg within the backoff.
+    for _ in range(3):
+        with pytest.raises(SegmentUnavailable):
+            get_segment_path(session, "video", 10)
+    assert len(env.procs) == 1
+    # A seek elsewhere still starts an encoder.
+    far = request(session, 500)
+    assert wait_until(lambda: len(env.procs) == 2)
+    produce(env.procs[1], 500, 501)
+    far.join(2)
+    assert far.error is None
+    # After the backoff the failed position is tried again.
+    time.sleep(0.6)
+    again = request(session, 10)
+    assert wait_until(lambda: len(env.procs) == 3)
+    produce(env.procs[2], 10, 11)
+    again.join(2)
+    assert again.error is None
+
+
+def test_slow_session_creation_does_not_block_other_jobs(env, monkeypatch):
+    release = threading.Event()
+    entered = threading.Event()
+    real = hls.content_duration
+    slow_job = create_job("local", env.src, "movie.mkv")
+
+    def content_duration(filepath, info):
+        if threading.current_thread().name == "slow-create":
+            entered.set()
+            release.wait(5)
+        return real(filepath, info)
+
+    monkeypatch.setattr(hls, "content_duration", content_duration)
+    slow = threading.Thread(
+        target=get_session, args=(slow_job, env.src, INFO), name="slow-create", daemon=True
+    )
+    slow.start()
+    try:
+        assert entered.wait(2)
+        done = threading.Event()
+        threading.Thread(
+            target=lambda: (env.new_session(), done.set()), daemon=True
+        ).start()
+        assert done.wait(1), "another job's session waited behind a slow one"
+    finally:
+        release.set()
+        slow.join(2)
 
 
 def test_stopped_run_without_segment_still_restarts(env):

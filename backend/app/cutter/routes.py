@@ -29,6 +29,7 @@ from app.cutter.jobs import (
     save_job_metadata,
 )
 from app.cutter.probe import (
+    content_duration,
     get_ffmpeg_info,
     needs_hls,
     needs_transcoding,
@@ -184,6 +185,10 @@ def cutter_probe(
             info.get("video_codec", "") or "",
         )
         info["needs_hls"] = needs_hls(info)
+        if info["needs_hls"]:
+            # The HLS playlist ends at the measured content length (an MKV
+            # with start_time > 0 reports more); the timeline must match.
+            info["duration"] = content_duration(resolved, info)
         info["can_remux_tracks"] = can_remux_tracks(resolved, info, job_id)
 
         if job_id:

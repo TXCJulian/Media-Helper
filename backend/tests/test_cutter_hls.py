@@ -448,3 +448,34 @@ def test_probe_file_sdr_wide_gamut_is_not_hdr(monkeypatch):
 def test_probe_file_hlg_is_hdr(monkeypatch):
     monkeypatch.setattr(subprocess, "run", _fake_run(_colour_payload("arib-std-b67", "bt2020")))
     assert probe_file("x.mkv")["is_hdr"] is True
+
+
+def test_probe_route_reports_content_duration_for_hls(client, tmp_path, monkeypatch):
+    # An MKV with start_time 10 s: the HLS playlist ends at the measured
+    # content length, so the timeline must use it too.
+    import app.cutter.routes as routes
+
+    media = tmp_path / "clip.mkv"
+    media.write_bytes(b"demo")
+    monkeypatch.setattr(
+        "app.core.config.ENABLED_FEATURES_SET", {"episodes", "music", "cutter"}
+    )
+    monkeypatch.setattr(routes, "resolve_cutter_path", lambda *_a, **_k: str(media))
+    monkeypatch.setattr(
+        routes,
+        "probe_file",
+        lambda _p: {
+            "duration": 110.0,
+            "start_time": 10.0,
+            "container": "matroska,webm",
+            "audio_codec": "aac",
+            "video_codec": "h264",
+            "audio_streams": [{"codec": "aac"}],
+            "is_hdr": False,
+        },
+    )
+    monkeypatch.setattr(routes, "content_duration", lambda _p, _i: 100.0)
+    resp = client.get("/cutter/probe", params={"path": "clip.mkv", "source": "server"})
+    assert resp.status_code == 200
+    assert resp.json()["needs_hls"] is True
+    assert resp.json()["duration"] == 100.0

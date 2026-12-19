@@ -279,6 +279,9 @@ def migrate_jobs() -> int:
 
 def delete_job(job_id: str) -> None:
     """Delete a job and all its files."""
+    # Deferred import: app.cutter.hls imports this module.
+    from app.cutter.hls import stop_job_sessions
+
     job_dir = get_job_dir(job_id)
     try:
         # Marks the job as being deleted and stops HLS ffmpeg runs (job
@@ -287,19 +290,12 @@ def delete_job(job_id: str) -> None:
         _cancel_job_operations(job_id)
         # Close the sessions before the folder goes: none can be created now,
         # so no request recreates jobs/<id>/hls/... or starts ffmpeg.
-        from app.cutter.hls import stop_job_sessions
-
         stop_job_sessions(job_id)
         _remove_tree_with_retries(job_dir)
     except BaseException:
         # The job still exists: let its previews and cuts run again.
         _abort_job_delete(job_id)
         raise
-    finally:
-        # Deferred import: app.cutter.hls imports this module.
-        from app.cutter.hls import stop_job_sessions
-
-        stop_job_sessions(job_id)
     _clear_job_runtime_state(job_id)
 
 
