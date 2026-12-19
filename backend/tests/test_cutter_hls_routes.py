@@ -1,3 +1,4 @@
+import contextlib
 import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -24,7 +25,14 @@ def fid(tmp_media_dir, base_label):
 
 @pytest.fixture
 def session():
-    return SimpleNamespace(renditions=("video", "audio1"), duration=30.0)
+    return SimpleNamespace(renditions=("video", "audio1"), duration=30.0, closed=False)
+
+
+@pytest.fixture(autouse=True)
+def _forget_file_sessions():
+    yield
+    with hls._registry_lock:
+        hls._file_sessions.clear()
 
 
 @pytest.fixture
@@ -150,3 +158,91 @@ def test_existing_session_skips_ffprobe(client, fid, session):
         r = client.get(f"/cutter/hls/{fid}/video.m3u8")
     assert r.status_code == 200
     probe.assert_not_called()
+
+
+
+@contextlib.contextmanager
+def share_down():
+    """Every look at the source file fails, like a stalled network share."""
+
+    def stalled(*_args, **_kwargs):
+        raise AssertionError("touched the source file")
+
+    with contextlib.ExitStack() as stack:
+        for target in (
+            "app.cutter.routes.resolve_cutter_path",
+            "app.cutter.routes.os.path.isfile",
+            "app.cutter.routes.probe_file",
+            "app.cutter.routes.hls.find_session",
+            "app.cutter.routes.hls.get_session",
+        ):
+            stack.enter_context(patch(target, side_effect=stalled))
+        yield
+
+
+def test_segments_of_an_open_preview_skip_the_source_file(
+    client, fid, patched, session, tmp_path
+):
+    # A stalled NFS share must not hold segments that are already on local
+    # disk: once a playlist request opened the preview, segment and init
+    # requests neither resolve, stat nor re-probe the source.
+    assert client.get(f"/cutter/hls/{fid}/video.m3u8").status_code == 200
+    seg = tmp_path / "5.m4s"
+    seg.write_bytes(b"segment-bytes")
+    init = tmp_path / "init.mp4"
+    init.write_bytes(b"init")
+    with patch(
+        "app.cutter.routes.hls.get_segment_path", return_value=str(seg)
+    ) as get_segment, patch(
+        "app.cutter.routes.hls.get_init_path", return_value=str(init)
+    ) as get_init, share_down():
+        r = client.get(f"/cutter/hls/{fid}/video/5.m4s")
+        r_init = client.get(f"/cutter/hls/{fid}/video/init.mp4")
+    assert r.status_code == 200
+    assert r.content == b"segment-bytes"
+    assert r_init.status_code == 200
+    assert get_segment.call_args.args[0] is session
+    assert get_init.call_args.args[0] is session
+
+
+def test_closed_preview_falls_back_to_the_full_lookup(client, fid, patched, session, tmp_path):
+    # A deleted job closes its sessions; the next segment request must not
+    # reuse the closed one (it would answer 503 forever).
+    assert client.get(f"/cutter/hls/{fid}/video.m3u8").status_code == 200
+    session.closed = True
+    fresh = SimpleNamespace(renditions=session.renditions, duration=30.0, closed=False)
+    seg = tmp_path / "5.m4s"
+    seg.write_bytes(b"x")
+    with patch("app.cutter.routes.hls.get_session", return_value=fresh), patch(
+        "app.cutter.routes.hls.get_segment_path", return_value=str(seg)
+    ) as get_segment:
+        assert client.get(f"/cutter/hls/{fid}/video/5.m4s").status_code == 200
+    assert get_segment.call_args.args[0] is fresh
+
+
+def test_playlist_request_picks_up_a_replaced_file(client, fid, patched, session, tmp_path):
+    # Playlist requests keep the full lookup (path + mtime), so a replaced
+    # source gets a new session, and later segments come from that one.
+    assert client.get(f"/cutter/hls/{fid}/video.m3u8").status_code == 200
+    replaced = SimpleNamespace(renditions=session.renditions, duration=30.0, closed=False)
+    with patch("app.cutter.routes.hls.get_session", return_value=replaced):
+        assert client.get(f"/cutter/hls/{fid}/video.m3u8").status_code == 200
+    seg = tmp_path / "5.m4s"
+    seg.write_bytes(b"x")
+    with patch(
+        "app.cutter.routes.hls.get_segment_path", return_value=str(seg)
+    ) as get_segment, share_down():
+        assert client.get(f"/cutter/hls/{fid}/video/5.m4s").status_code == 200
+    assert get_segment.call_args.args[0] is replaced
+
+
+def test_unknown_preview_segment_takes_the_full_lookup(client, fid, patched, session, tmp_path):
+    # No playlist request yet (e.g. after a backend restart): the segment
+    # request resolves the file itself and opens the session.
+    seg = tmp_path / "5.m4s"
+    seg.write_bytes(b"x")
+    with patch(
+        "app.cutter.routes.hls.get_segment_path", return_value=str(seg)
+    ) as get_segment:
+        assert client.get(f"/cutter/hls/{fid}/video/5.m4s").status_code == 200
+    assert get_segment.call_args.args[0] is session

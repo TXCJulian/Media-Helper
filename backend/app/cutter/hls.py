@@ -256,6 +256,12 @@ _registry_lock = threading.Lock()
 # One creation lock per session key: measuring a slow source must not hold
 # up the first request of other jobs or files.  Guarded by _registry_lock.
 _create_locks: dict[tuple[str, str], threading.Lock] = {}
+# Decoded file id (job id first) -> the session a full lookup last returned
+# for it.  Segment requests use it to skip resolving and stat-ing the source:
+# on a network share each of those is a round trip, and a stalled share would
+# hold even segments that are already in the local cache.  Guarded by
+# _registry_lock; entries of closed sessions are dropped.
+_file_sessions: dict[tuple[str, ...], HlsSession] = {}
 
 
 def _spawn(cmd: list[str], cwd: str) -> subprocess.Popen:
@@ -360,6 +366,35 @@ def find_session(job_id: str, filepath: str) -> HlsSession | None:
     key = (job_id, _preview_cache_key(filepath))
     with _registry_lock:
         return _sessions.get(key)
+
+
+def remember_file(key: tuple[str, ...], session: HlsSession) -> None:
+    """Note *session* as the one for decoded file id *key* (job id first).
+
+    Call after a full lookup (path resolved, mtime checked).  A newer full
+    lookup replaces the entry, so a replaced source file takes effect with
+    the next playlist request.
+    """
+    with _registry_lock:
+        if session.closed:
+            return
+        _file_sessions[key] = session
+
+
+def session_for_file(key: tuple[str, ...]) -> HlsSession | None:
+    """Return the open session remembered for *key*, without file access."""
+    with _registry_lock:
+        session = _file_sessions.get(key)
+        if session is not None and session.closed:
+            del _file_sessions[key]
+            return None
+        return session
+
+
+def _forget_closed_files() -> None:
+    """Drop file id entries of closed sessions. Caller holds ``_registry_lock``."""
+    for key in [k for k, s in _file_sessions.items() if s.closed]:
+        del _file_sessions[key]
 
 
 def _check_rendition(session: HlsSession, rendition: str) -> None:
@@ -914,6 +949,7 @@ def reap_idle_sessions(now: float | None = None) -> None:
                 _create_locks.pop(key, None)
                 session.closed = True
                 expired.append(session)
+        _forget_closed_files()
     _stop_runs(stopped)
     for session in expired:
         _notify(session)
@@ -934,6 +970,7 @@ def stop_job_sessions(job_id: str) -> None:
             if run is not None and not run.exited:
                 _mark_stop(run, "job stopped")
                 stopped.append((session, run))
+        _forget_closed_files()
     _stop_runs(stopped)
     for session in closed:
         _notify(session)

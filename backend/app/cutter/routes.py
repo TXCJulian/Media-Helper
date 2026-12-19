@@ -273,6 +273,7 @@ def _hls_open(file_id: str) -> tuple[hls.HlsSession, dict]:
     # Playlist and segment requests of a running preview reuse its probe.
     existing = hls.find_session(job_id, resolved)
     if existing is not None:
+        hls.remember_file((job_id, source, base, path), existing)
         return existing, existing.info
     try:
         info = probe_file(resolved)
@@ -288,7 +289,30 @@ def _hls_open(file_id: str) -> tuple[hls.HlsSession, dict]:
         if not playable or not hls.list_renditions(info):
             raise HTTPException(status_code=404, detail=str(e))
         raise HTTPException(status_code=400, detail=str(e))
+    hls.remember_file((job_id, source, base, path), session)
     return session, info
+
+
+def _hls_segment_session(file_id: str) -> hls.HlsSession:
+    """Session for an init or segment request.
+
+    A preview a playlist request already opened is found by the file id
+    alone: resolving, stat-ing and re-checking the source's mtime are
+    round trips to the media share, and a stalled share would otherwise
+    hold even segments the session has cached on local disk.  Playlist
+    requests keep the full lookup, so a replaced file is picked up there.
+    """
+    require_feature("cutter")
+    try:
+        source, job_id, base, path = decode_file_id(file_id)
+    except ValueError:
+        source = ""  # the full lookup reports the error
+    if source and job_id:
+        known = hls.session_for_file((job_id, source, base, path))
+        if known is not None:
+            return known
+    session, _ = _hls_open(file_id)
+    return session
 
 
 def _hls_media_type(rendition: str) -> str:
@@ -347,8 +371,7 @@ def cutter_hls_playlist(file_id: str, rendition: str):
     description="fMP4 initialization segment of one rendition.",
 )
 def cutter_hls_init(file_id: str, rendition: str):
-    session, _ = _hls_open(file_id)
-    return _hls_file(session, rendition, None)
+    return _hls_file(_hls_segment_session(file_id), rendition, None)
 
 
 @router.get(
@@ -360,8 +383,7 @@ def cutter_hls_init(file_id: str, rendition: str):
     ),
 )
 def cutter_hls_segment(file_id: str, rendition: str, n: int):
-    session, _ = _hls_open(file_id)
-    return _hls_file(session, rendition, n)
+    return _hls_file(_hls_segment_session(file_id), rendition, n)
 
 
 @router.get("/cutter/stream/{file_id}")
