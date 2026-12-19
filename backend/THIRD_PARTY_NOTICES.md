@@ -30,6 +30,12 @@ used by the image are recorded in `/usr/share/licenses/media-helper/ffmpeg-build
 - **CPython** (the Python interpreter) is built from source by the base image
   rather than installed as an OS or pip package. Its version and PSF license
   text are recorded in `python/PACKAGE-LICENSES.md` and `python/CPython-<version>/`.
+- **Deno** (`/usr/local/bin/deno`, the JavaScript runtime yt-dlp uses for
+  YouTube's challenges) is the official static binary from the
+  `denoland/deno:bin` image, licensed under MIT; it bundles V8 and other
+  third-party components. Licenses and source:
+  <https://github.com/denoland/deno> (see `LICENSE.md` and the release matching
+  `deno --version`).
 - The remaining Python and operating-system packages are listed in the
   generated image inventory; retain the corresponding notices when copying
   or redistributing the image.

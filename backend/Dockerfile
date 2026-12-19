@@ -1,6 +1,10 @@
 # uv is only used in the build stage; its image is a stage so Dependabot can bump it.
 FROM ghcr.io/astral-sh/uv:0.13.15 AS uv
 
+# Deno is the JavaScript runtime yt-dlp enables by default for YouTube's
+# challenges (via yt-dlp-ejs); the image holds just the static binary.
+FROM denoland/deno:bin-2.9.9 AS deno
+
 # 1. Build stage: compilers and uv stay here, only /opt/venv is carried over.
 # Same base as the runtime stage, so the venv's interpreter path and ABI match.
 FROM python:3.15-slim-trixie AS builder
@@ -42,7 +46,6 @@ WORKDIR /backend
 # Debian ships no legacy Media SDK runtime for Gen8-Gen11 (Broadwell to
 # Ice/Rocket Lake), and its iHD driver is built without the non-free kernels.
 # Those older iGPUs are detected as VAAPI instead and still encode on the GPU.
-# nodejs is the JavaScript runtime yt-dlp-ejs uses for YouTube's challenges.
 RUN set -e; \
     export DEBIAN_FRONTEND=noninteractive; \
     apt-get update; \
@@ -51,10 +54,15 @@ RUN set -e; \
       gpu_packages="$gpu_packages intel-media-va-driver i965-va-driver libmfx-gen1.2"; \
     fi; \
     apt-get upgrade -y; \
-    apt-get install -y --no-install-recommends ca-certificates nodejs ffmpeg $gpu_packages; \
+    apt-get install -y --no-install-recommends ca-certificates ffmpeg $gpu_packages; \
     rm -rf /var/lib/apt/lists/*
 
+# The base image's pip is never used at runtime (the venv is built by uv), and
+# its vendored SBOM gets the image flagged for components pip itself bundles.
+RUN python -m pip uninstall -y pip
+
 COPY --from=builder /opt/venv /opt/venv
+COPY --from=deno /deno /usr/local/bin/deno
 ENV PATH="/opt/venv/bin:$PATH"
 
 # set -e makes a missing ffmpeg or copyright copy fail the build instead of
