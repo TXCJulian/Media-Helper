@@ -701,6 +701,47 @@ def test_find_session_returns_existing_session(env):
     assert hls.find_session(session.job_id, other) is None
 
 
+def test_session_by_file_id_needs_no_source_file(env, monkeypatch):
+    # Segment requests look the session up by its decoded file id, without
+    # touching the source (a stalled share would hold them).
+    session = env.new_session()
+    key = (session.job_id, "server", "media", "movie.mkv")
+    hls.remember_file(key, session)
+
+    def stalled(*_args, **_kwargs):
+        raise AssertionError("touched the source file")
+
+    monkeypatch.setattr(hls, "_preview_cache_key", stalled)
+    assert hls.session_for_file(key) is session
+    assert hls.session_for_file((session.job_id, "server", "media", "other.mkv")) is None
+
+
+def test_stopping_a_job_forgets_its_file_ids(env):
+    session = env.new_session()
+    key = (session.job_id, "server", "media", "movie.mkv")
+    hls.remember_file(key, session)
+    stop_job_sessions(session.job_id)
+    assert hls.session_for_file(key) is None
+    assert key not in hls._file_sessions
+
+
+def test_expired_sessions_forget_their_file_ids(env):
+    session = env.new_session()
+    key = (session.job_id, "server", "media", "movie.mkv")
+    hls.remember_file(key, session)
+    reap_idle_sessions(time.monotonic() + hls.SESSION_EXPIRE_SECONDS + 5)
+    assert session.closed
+    assert key not in hls._file_sessions
+
+
+def test_closed_session_is_not_remembered(env):
+    session = env.new_session()
+    stop_job_sessions(session.job_id)
+    key = (session.job_id, "server", "media", "movie.mkv")
+    hls.remember_file(key, session)
+    assert hls.session_for_file(key) is None
+
+
 def test_delete_finishing_during_session_creation_creates_nothing(env, monkeypatch):
     # content_duration can be slow; a delete that completes meanwhile has
     # already cleared its "being deleted" flag.
