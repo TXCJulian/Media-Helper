@@ -118,16 +118,10 @@ export interface ProbeResult {
   display_aspect_ratio: string | null
   sample_rate: number
   needs_transcoding: boolean
+  needs_hls: boolean
+  /** /cutter/stream can remux a non-default audio track; otherwise the player uses HLS for it. */
+  can_remux_tracks?: boolean
   audio_streams: AudioStreamInfo[]
-}
-
-export interface CutterPreviewStatus {
-  state: 'idle' | 'running' | 'done' | 'error'
-  ready: boolean
-  percent: number
-  eta_seconds: number | null
-  elapsed_seconds: number
-  message: string
 }
 
 export interface CutterFileInfo {
@@ -177,8 +171,6 @@ export interface CutterJob {
     | 'error'
   output_files: string[]
   cut_settings?: CutJobSettings | null
-  preview_transcoded?: boolean
-  audio_transcoded_tracks?: number[]
   browser_ready?: boolean
   transcode_error?: string | null
   base?: string

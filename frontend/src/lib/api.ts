@@ -221,54 +221,15 @@ export function createJob(
   return postForm<{ job_id: string; file_id: string }>('/cutter/jobs', { path, source, base })
 }
 
-export function getStreamUrl(
-  fileId: string,
-  audioStreamIndex?: number | null,
-  transcode = false,
-): string {
+export function getStreamUrl(fileId: string, audioStreamIndex?: number | null): string {
   const base = `/cutter/stream/${encodeURIComponent(fileId)}`
-  const params = new URLSearchParams()
-  if (audioStreamIndex != null) params.set('audio_stream', String(audioStreamIndex))
-  if (transcode) params.set('transcode', 'true')
-  const query = params.toString()
-  return query ? `${base}?${query}` : base
-}
-
-export function getAudioStreamUrl(
-  fileId: string,
-  audioStreamIndex: number,
-  transcode = false,
-): string {
-  const base = `/cutter/stream/${encodeURIComponent(fileId)}`
-  const params = new URLSearchParams()
-  params.set('audio_stream', String(audioStreamIndex))
-  params.set('audio_only', 'true')
-  if (transcode) params.set('transcode', 'true')
-  return `${base}?${params.toString()}`
-}
-
-export function getAudioOnlyTranscodeUrl(fileId: string, audioStreamIndex: number): string {
-  const base = `/cutter/stream/${encodeURIComponent(fileId)}`
-  const params = new URLSearchParams()
-  params.set('audio_stream', String(audioStreamIndex))
-  params.set('transcode_audio_only', 'true')
+  if (audioStreamIndex == null) return base
+  const params = new URLSearchParams({ audio_stream: String(audioStreamIndex) })
   return `${base}?${params}`
 }
 
-export function fetchPreviewStatus(
-  fileId: string,
-  options?: { audioTranscodeStream?: number },
-  timeoutMs = DEFAULT_TIMEOUT_MS,
-): Promise<import('@/types').CutterPreviewStatus> {
-  const params: Record<string, string> = {}
-  if (options?.audioTranscodeStream != null) {
-    params.audio_transcode_stream = String(options.audioTranscodeStream)
-  }
-  return fetchJson<import('@/types').CutterPreviewStatus>(
-    `/cutter/preview-status/${encodeURIComponent(fileId)}`,
-    Object.keys(params).length > 0 ? params : undefined,
-    timeoutMs,
-  )
+export function getHlsMasterUrl(fileId: string): string {
+  return `/cutter/hls/${encodeURIComponent(fileId)}/master.m3u8`
 }
 
 export function getThumbnailUrl(

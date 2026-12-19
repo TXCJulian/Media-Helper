@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,21 @@ _PASSTHROUGH_CODECS = {
 # Subset of _PASSTHROUGH_CODECS that can be muxed into MP4 (used for previews)
 _MP4_AUDIO_PASSTHROUGH = {"aac", "mp3"}
 _BROWSER_VIDEO_CODECS = {"h264", "hevc", "h265", "vp8", "vp9", "av1"}
+_HDR_TRANSFERS = {"smpte2084", "arib-std-b67"}
+# A source starting later than this plays direct on its raw timestamps while
+# the cut, HLS, waveform and thumbnails count from the file start.
+_START_TIME_TOLERANCE = 0.05
+# How far before the probed end ffprobe starts reading packets to find the
+# real end of a Matroska file.
+_END_PROBE_WINDOW = 10.0
+# ffprobe (seen with 9.1) sometimes prints no packets for -read_intervals
+# while exiting 0; a retry reads them.
+_END_PROBE_ATTEMPTS = 3
+# Measured content lengths by (path, mtime, probed duration, start time):
+# /cutter/probe and the HLS session both need it for the same file.
+_content_duration_cache: dict[tuple, float] = {}
+_content_duration_lock = threading.Lock()
+_CONTENT_DURATION_CACHE_MAX = 256
 
 
 # File extensions browsers can play natively
@@ -241,9 +257,22 @@ def probe_file(filepath: str) -> dict:
     ]
     first_audio = audio_streams[0] if audio_streams else None
 
+    color_transfer = (video_stream.get("color_transfer") or "") if video_stream else ""
+    color_primaries = (
+        (video_stream.get("color_primaries") or "") if video_stream else ""
+    )
+    # HDR is decided by the transfer alone: SDR UHD masters use bt2020
+    # primaries with an SDR transfer and must not be tone-mapped.
+    is_hdr = color_transfer in _HDR_TRANSFERS
+    try:
+        start_time = float(fmt.get("start_time") or 0.0)
+    except (TypeError, ValueError):
+        start_time = 0.0
+
     info: dict = {
         "duration": float(fmt.get("duration", 0)),
         "video_codec": video_stream.get("codec_name") if video_stream else None,
+        "video_pix_fmt": (video_stream.get("pix_fmt") or "") if video_stream else "",
         "audio_codec": first_audio["codec"] if first_audio else "unknown",
         "container": fmt.get("format_name", "unknown"),
         "bitrate": int(fmt.get("bit_rate", 0)),
@@ -266,8 +295,137 @@ def probe_file(filepath: str) -> dict:
             else None
         ),
         "audio_streams": audio_streams,
+        "color_transfer": color_transfer,
+        "color_primaries": color_primaries,
+        "is_hdr": is_hdr,
+        "start_time": start_time,
     }
     return info
+
+
+def _start_time(info: dict) -> float:
+    try:
+        return float(info.get("start_time") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def content_duration(filepath: str, info: dict) -> float:
+    """Length of the content from the file start (the HLS/cut timeline).
+
+    *info* is ``probe_file(filepath)``.  mov/mp4 and mpegts report the
+    content length as the duration.  Matroska reports its Segment Duration,
+    which ffmpeg's muxer writes as the end timestamp (start_time included)
+    and mkvmerge as the length, so a Matroska source with start_time > 0 is
+    measured: ffprobe reads the packets near the end, up to
+    ``_END_PROBE_ATTEMPTS`` times when a run finds none.  Falls back to the
+    probed duration.
+    """
+    try:
+        duration = float(info.get("duration") or 0.0)
+    except (TypeError, ValueError):
+        duration = 0.0
+    start = _start_time(info)
+    container = str(info.get("container") or "")
+    if start <= _START_TIME_TOLERANCE or "matroska" not in container:
+        return duration
+    try:
+        cache_key: tuple | None = (filepath, os.path.getmtime(filepath), duration, start)
+    except OSError:
+        cache_key = None
+    if cache_key is not None:
+        with _content_duration_lock:
+            cached = _content_duration_cache.get(cache_key)
+        if cached is not None:
+            return cached
+    # Past the end is fine: the seek lands on the last keyframe.
+    seek = max(0.0, start + duration - _END_PROBE_WINDOW)
+    cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-read_intervals",
+        f"{seek:.3f}%",
+        "-show_entries",
+        "packet=stream_index,pts_time,duration_time",
+        "-of",
+        "csv=p=0",
+        filepath,
+    ]
+    for attempt in range(1, _END_PROBE_ATTEMPTS + 1):
+        end = _measure_end(cmd, filepath)
+        if end > start:
+            measured = end - start
+            if cache_key is not None:
+                with _content_duration_lock:
+                    if len(_content_duration_cache) >= _CONTENT_DURATION_CACHE_MAX:
+                        _content_duration_cache.pop(next(iter(_content_duration_cache)))
+                    _content_duration_cache[cache_key] = measured
+            return measured
+        logger.debug(
+            "End probe of %s found no packets (attempt %d)", filepath, attempt
+        )
+    logger.warning(
+        "Could not measure the end of %s after %d attempts; using the probed "
+        "duration",
+        filepath,
+        _END_PROBE_ATTEMPTS,
+    )
+    return duration
+
+
+def _measure_end(cmd: list[str], filepath: str) -> float:
+    """Run the end probe once; the latest packet end, or 0.0 if none."""
+    try:
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            stdin=subprocess.DEVNULL,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        logger.debug("End probe of %s failed", filepath, exc_info=True)
+        return 0.0
+    end = 0.0
+    if result.returncode != 0:
+        return end
+    for line in (result.stdout or "").splitlines():
+        parts = line.strip().split(",")
+        if len(parts) < 3:
+            continue
+        try:
+            pts = float(parts[1])
+        except ValueError:
+            continue
+        try:
+            length = float(parts[2])
+        except ValueError:
+            length = 0.0
+        end = max(end, pts + length)
+    return end
+
+
+def needs_hls(info: dict) -> bool:
+    """Return True if the preview must go through HLS instead of direct play.
+
+    Based on codecs, HDR and the start time; the container never counts.
+    A source with start_time > 0 would play direct on its raw timestamps, out
+    of step with the cut, the HLS preview, waveform and thumbnails, which all
+    count from the file start.
+    """
+    if _start_time(info) > _START_TIME_TOLERANCE:
+        return True
+    vcodec = (info.get("video_codec") or "").lower()
+    if vcodec and vcodec not in _BROWSER_VIDEO_CODECS:
+        return True
+    for stream in info.get("audio_streams") or []:
+        if (stream.get("codec") or "").lower() not in _PASSTHROUGH_CODECS:
+            return True
+    return bool(info.get("is_hdr"))
 
 
 def needs_transcoding(

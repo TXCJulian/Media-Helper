@@ -11,7 +11,8 @@ vi.mock('@/lib/sse', () => ({
 const {
   fetchJson,
   fetchDownloadDirectories,
-  fetchPreviewStatus,
+  getHlsMasterUrl,
+  getStreamUrl,
   postCookies,
   postForm,
   postRefresh,
@@ -108,24 +109,14 @@ describe('directory APIs', () => {
   })
 })
 
-describe('fetchPreviewStatus', () => {
-  it('calls preview-status endpoint and returns payload', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({
-        state: 'running',
-        ready: false,
-        percent: 12.5,
-        eta_seconds: 22,
-        elapsed_seconds: 3,
-        message: 'Transcoding preview',
-      }),
-    )
+describe('cutter stream URLs', () => {
+  it('builds the HLS master URL from the encoded file id', () => {
+    expect(getHlsMasterUrl('a/b c')).toBe('/cutter/hls/a%2Fb%20c/master.m3u8')
+  })
 
-    const result = await fetchPreviewStatus('abc123')
-    expect(result.percent).toBe(12.5)
-
-    const calledUrl = mockFetch.mock.calls[0]![0] as URL
-    expect(calledUrl.toString()).toContain('/cutter/preview-status/abc123')
+  it('builds the direct stream URL with an optional audio stream', () => {
+    expect(getStreamUrl('abc')).toBe('/cutter/stream/abc')
+    expect(getStreamUrl('abc', 2)).toBe('/cutter/stream/abc?audio_stream=2')
   })
 })
 

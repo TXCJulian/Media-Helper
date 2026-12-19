@@ -5,6 +5,8 @@ interface PanelLayoutProps {
   onBack: () => void
   rightElement?: ReactNode
   maxWidth?: string
+  /** Fill the viewport (100dvh) with no page scroll; content box drops its glass card. */
+  fill?: boolean
   children: ReactNode
 }
 
@@ -13,11 +15,20 @@ export default function PanelLayout({
   onBack,
   rightElement,
   maxWidth = '780px',
+  fill = false,
   children,
 }: PanelLayoutProps) {
   return (
-    <div className="relative z-1 mx-auto min-h-screen px-6 py-8" style={{ maxWidth }}>
-      <div className="mb-7 flex items-center gap-4">
+    <div
+      data-testid="panel-root"
+      className={
+        fill
+          ? 'relative z-1 mx-auto flex flex-col px-6 py-4'
+          : 'relative z-1 mx-auto min-h-screen px-6 py-8'
+      }
+      style={fill ? { height: '100dvh', overflow: 'hidden' } : { maxWidth }}
+    >
+      <div className={`flex shrink-0 items-center gap-4 ${fill ? 'mb-4' : 'mb-7'}`}>
         <button
           type="button"
           onClick={onBack}
@@ -29,7 +40,14 @@ export default function PanelLayout({
         {rightElement}
       </div>
 
-      <div className="glass-strong stagger animate-[panelSlideIn_0.45s_cubic-bezier(0.4,0,0.2,1)] p-8">
+      <div
+        data-testid="panel-content"
+        className={
+          fill
+            ? 'flex min-h-0 flex-1 flex-col'
+            : 'glass-strong stagger animate-[panelSlideIn_0.45s_cubic-bezier(0.4,0,0.2,1)] p-8'
+        }
+      >
         {children}
       </div>
     </div>

@@ -132,7 +132,7 @@ export default function DirectorySelect({
 
   return (
     <div className="flex items-end gap-2">
-      <div className="mb-0 flex-1">
+      <div className="mb-0 min-w-0 flex-1">
         <label className="mb-[0.35rem] block text-[0.78rem] font-medium tracking-[0.005em] text-[var(--text-secondary)]">
           Directory
         </label>

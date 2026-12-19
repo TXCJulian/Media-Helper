@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import pytest
 
 from app.core import config
-from app.cutter import audio_preview, cut, jobs, preview, probe, processes
+from app.cutter import cut, jobs, probe, processes
 from app.core import hwaccel
 
 
@@ -74,79 +74,52 @@ def test_probe_file_includes_audio_bitrate(monkeypatch):
     assert info["video_bitrate"] == 424000
 
 
-def test_get_track_preview_uses_mp4_output_and_absolute_track_cache_key(tmp_path, monkeypatch):
-    job_id = "job-1"
-    job_dir = tmp_path / job_id
-    job_dir.mkdir(parents=True)
-
+def test_job_metadata_has_no_transcode_fields(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(tmp_path))
-    monkeypatch.setattr(audio_preview, "_preview_cache_key", lambda _path: "abc123")
-    monkeypatch.setattr(audio_preview, "_audio_relative_index", lambda _streams, _idx: 1)
-    monkeypatch.setattr(audio_preview, "probe_file", lambda _path: {"audio_streams": [{"index": 7}]})
 
-    def fake_isfile(_path):
-        return False
+    job_id = jobs.create_job("upload", "", "clip.mkv")
 
-    monkeypatch.setattr(audio_preview.os.path, "isfile", fake_isfile)
-
-    captured = {}
-
-    class FakePipe:
-        def close(self):
-            return None
-
-    class FakePopen:
-        def __init__(self, cmd, stdout=None, stderr=None):
-            captured["cmd"] = cmd
-            out_path = cmd[-1]
-            with open(out_path, "wb") as fp:
-                fp.write(b"ok")
-            self.returncode = 0
-            self.stdout = FakePipe()
-            self.stderr = FakePipe()
-
-        def poll(self):
-            return self.returncode
-
-        def terminate(self):
-            self.returncode = -1
-
-        def kill(self):
-            self.returncode = -9
-
-        def wait(self, timeout=None):
-            return self.returncode
-
-        def communicate(self, timeout=None):
-            return (b"", b"")
-
-    monkeypatch.setattr(audio_preview.subprocess, "Popen", FakePopen)
-
-    replaced = {}
-
-    def fake_replace(src, dst):
-        replaced["src"] = src
-        replaced["dst"] = dst
-
-    monkeypatch.setattr(audio_preview.os, "replace", fake_replace)
-
-    result = audio_preview.get_track_preview("master.mp4", 7, "source.mkv", job_id)
-
-    assert result.endswith("preview_abc123_trackabs7.mp4")
-    assert replaced["dst"].endswith("preview_abc123_trackabs7.mp4")
-    assert captured["cmd"][captured["cmd"].index("-f") + 1] == "mp4"
-    assert captured["cmd"][-1].endswith(".tmp.mp4")
+    meta = json.loads((tmp_path / job_id / "job.json").read_text())
+    for key in (
+        "preview_transcoded",
+        "audio_transcoded_tracks",
+        "full_transcode_active",
+        "audio_transcode_active",
+    ):
+        assert key not in meta
 
 
-def test_get_preview_status_defaults_to_idle_when_not_ready(monkeypatch):
-    monkeypatch.setattr(preview, "_preview_cache_key", lambda _path: "abc123")
-    monkeypatch.setattr(preview, "get_preview_path_if_ready", lambda _path, _job: None)
+def test_old_job_metadata_still_loads(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "CUTTER_JOBS_DIR", str(tmp_path))
+    job_id = "22222222-2222-2222-2222-222222222222"
+    job_dir = tmp_path / job_id
+    job_dir.mkdir()
+    (job_dir / "job.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "job_id": job_id,
+                "source": "upload",
+                "original_name": "clip.mkv",
+                "original_path": "",
+                "base": "",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "status": "full_transcoding",
+                "preview_transcoded": True,
+                "audio_transcoded_tracks": [1, 2],
+                "full_transcode_active": True,
+                "audio_transcode_active": True,
+                "browser_ready": False,
+                "cut_settings": None,
+                "output_files": [],
+            }
+        )
+    )
 
-    status = preview.get_preview_status("source.mkv", "job-1")
+    listed = jobs.list_jobs()
 
-    assert status["state"] == "idle"
-    assert status["ready"] is False
-    assert status["percent"] == 0.0
+    assert [j["job_id"] for j in listed] == [job_id]
+    assert listed[0]["status"] == "ready"
 
 
 def test_delete_job_cancels_active_operations_and_removes_dir(tmp_path, monkeypatch):

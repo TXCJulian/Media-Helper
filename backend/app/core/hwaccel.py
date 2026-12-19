@@ -21,6 +21,14 @@ _backend: str = "off"  # "nvidia" | "intel" | "amd" | "vaapi" | "off"
 _available_encoders: set[str] = set()
 _detected = False  # True once detect_gpu() has completed
 _detect_lock = threading.Lock()  # Serializes lazy detection
+_tonemap_route: str | None = None  # set once by get_tonemap_route()
+# (backend, codec, pix_fmt) -> whether the GPU decodes it (hw_decode_works)
+_hw_decode_ok: dict[tuple[str, str, str], bool] = {}
+_hw_decode_lock = threading.Lock()
+# One lock per (backend, codec, pix_fmt): a slow probe of one kind of stream
+# must not hold up encoder launches for other kinds.
+_hw_decode_key_locks: dict[tuple[str, str, str], threading.Lock] = {}
+_HW_DECODE_PROBE_TIMEOUT = 15
 
 # ---------------------------------------------------------------------------
 # GPU encoder mapping: CPU encoder -> {backend -> GPU encoder}
@@ -109,6 +117,25 @@ _HWACCEL_INPUT_ARGS: dict[str, list[str]] = {
     "amd": ["-hwaccel", "auto"],
     "vaapi": ["-hwaccel", "vaapi", "-vaapi_device", config.VAAPI_DEVICE],
     "off": [],
+}
+
+# hw_decode_works probes with the arguments of the GPU-frame encode path
+# (app.cutter.hls_encode): frames stay on the GPU, so a stream the decoder
+# cannot handle fails instead of silently decoding in software.
+_HW_DECODE_PROBE_ARGS: dict[str, list[str]] = {
+    "nvidia": ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"],
+    "vaapi": [
+        "-hwaccel",
+        "vaapi",
+        "-vaapi_device",
+        config.VAAPI_DEVICE,
+        "-hwaccel_output_format",
+        "vaapi",
+    ],
+}
+_HW_DECODE_PROBE_FILTER: dict[str, list[str]] = {
+    "nvidia": ["-vf", "scale_cuda=format=nv12"],
+    "vaapi": ["-vf", "scale_vaapi=format=nv12"],
 }
 
 
@@ -264,6 +291,160 @@ def detect_gpu() -> None:
 
 
 # ---------------------------------------------------------------------------
+# HDR -> SDR (BT.709) tone mapping
+# ---------------------------------------------------------------------------
+# Output color settings shared by every route.
+_TONEMAP_LIBPLACEBO = (
+    "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:tonemapping=auto"
+)
+TONEMAP_VAAPI_FILTER = (
+    "tonemap_vaapi=format=nv12:matrix=bt709:primaries=bt709:transfer=bt709"
+)
+_TONEMAP_OPENCL_FILTER = (
+    "tonemap_opencl=tonemap=hable:desat=0:t=bt709:m=bt709:p=bt709:r=tv:format=nv12"
+)
+_OPENCL_DEVICE_ARGS = ["-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl"]
+
+# Tiny 10-bit PQ/BT.2020-tagged source each route is probed with.
+_TONEMAP_PROBE_SOURCE = (
+    "color=c=black:s=64x64,format=yuv420p10le,"
+    "setparams=color_trc=smpte2084:colorspace=bt2020nc:color_primaries=bt2020"
+)
+_TONEMAP_PROBE_TIMEOUT = 20  # libplacebo/OpenCL device init can take a few seconds
+
+
+def tonemap_device_args(route: str) -> list[str]:
+    """Input-side args (before ``-i``) a software-frame tone-map *route* needs."""
+    if route == "vaapi":
+        return ["-vaapi_device", config.VAAPI_DEVICE]
+    if route == "opencl":
+        return list(_OPENCL_DEVICE_ARGS)
+    return []
+
+
+def tonemap_filters(
+    route: str,
+    out_fmt: str = "yuv420p",
+    size: tuple[int, int] | None = None,
+) -> list[str]:
+    """Filters that tone-map software HDR frames to BT.709 SDR in *out_fmt*.
+
+    *size* ``(w, h)`` also scales, in the route's own scaler where it has
+    one (libplacebo, scale_vaapi, zscale).  The vaapi and opencl routes
+    upload to their device (see :func:`tonemap_device_args`) and download
+    again.  Returns ``[]`` for ``"none"``.
+    """
+    if route == "libplacebo":
+        dims = f"w={size[0]}:h={size[1]}:" if size else ""
+        return [f"libplacebo={dims}{_TONEMAP_LIBPLACEBO}:format={out_fmt}"]
+    if route == "vaapi":
+        chain = ["format=p010", "hwupload", TONEMAP_VAAPI_FILTER]
+        if size:
+            chain.append(f"scale_vaapi=w={size[0]}:h={size[1]}")
+        chain += ["hwdownload", "format=nv12"]
+    elif route == "opencl":
+        chain = [f"scale=w={size[0]}:h={size[1]}"] if size else []
+        chain += [
+            "format=p010",
+            "hwupload",
+            _TONEMAP_OPENCL_FILTER,
+            "hwdownload",
+            "format=nv12",
+        ]
+    elif route == "zscale":
+        dims = f"w={size[0]}:h={size[1]}:" if size else ""
+        chain = [
+            f"zscale={dims}t=linear:npl=100",
+            "format=gbrpf32le",
+            "zscale=p=bt709",
+            "tonemap=tonemap=hable:desat=0",
+            "zscale=t=bt709:m=bt709:r=tv",
+        ]
+    else:
+        return []
+    if chain[-1] != f"format={out_fmt}":
+        chain.append(f"format={out_fmt}")
+    return chain
+
+
+def _tonemap_candidates() -> tuple[str, ...]:
+    """Routes to probe, best first.  GPU routes are skipped with HWACCEL=off."""
+    if config.HWACCEL == "off":
+        return ("zscale",)
+    if _backend in ("vaapi", "intel"):
+        return ("libplacebo", "vaapi", "opencl", "zscale")
+    return ("libplacebo", "opencl", "zscale")
+
+
+def _probe_tonemap(route: str) -> bool:
+    """Run one tiny tone-map through *route*; True if ffmpeg succeeds."""
+    try:
+        result = subprocess.run(
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                *tonemap_device_args(route),
+                "-f",
+                "lavfi",
+                "-i",
+                _TONEMAP_PROBE_SOURCE,
+                "-frames:v",
+                "1",
+                "-vf",
+                ",".join(tonemap_filters(route)),
+                "-f",
+                "null",
+                "-",
+            ],
+            capture_output=True,
+            timeout=_TONEMAP_PROBE_TIMEOUT,
+            check=False,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def detect_tonemap_route() -> str:
+    """Probe the tone-map routes in preference order; ``"none"`` if none work."""
+    for route in _tonemap_candidates():
+        if _probe_tonemap(route):
+            logger.info("HDR tone mapping: %s", route)
+            return route
+        logger.info("HDR tone-map route %s probe failed", route)
+    logger.warning("HDR tone mapping unavailable: HDR previews will look washed out")
+    return "none"
+
+
+def get_tonemap_route() -> str:
+    """Return the cached tone-map route, probing it on first use.
+
+    One of ``"libplacebo"``, ``"vaapi"``, ``"opencl"``, ``"zscale"``, ``"none"``.
+    Never raises.
+    """
+    global _tonemap_route
+    if _tonemap_route is not None:
+        return _tonemap_route
+    _ensure_detected()  # the vaapi route depends on the backend
+    with _detect_lock:
+        if _tonemap_route is None:
+            try:
+                _tonemap_route = detect_tonemap_route()
+            except Exception:
+                logger.exception("HDR tone-map route detection failed")
+                _tonemap_route = "none"
+        return _tonemap_route
+
+
+def warm_up() -> None:
+    """Background startup detection: GPU backend, then the tone-map route."""
+    _ensure_detected()
+    get_tonemap_route()
+
+
+# ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 def get_backend() -> str:
@@ -305,6 +486,133 @@ def get_hwaccel_input_args() -> list[str]:
     """Return FFmpeg input-side args for HW decoding (insert before ``-i``)."""
     _ensure_detected()
     return list(_HWACCEL_INPUT_ARGS.get(_backend, []))
+
+
+def hw_decode_works(filepath: str, codec: str, pix_fmt: str) -> bool:
+    """Return True if the GPU backend can decode this kind of video stream.
+
+    ``-hwaccel`` is not a fallback: when the GPU lacks the decoder (AV1 on a
+    Pascal card, 10-bit H.264 on any NVDEC, ...) ffmpeg may decode no video
+    at all and hang.  So decode one frame of *filepath* with ``-xerror`` the
+    first time a (backend, codec, pixel format) combination is seen, and
+    cache the answer.  The probe uses the input arguments of the GPU-frame
+    encode path (``_HW_DECODE_PROBE_ARGS``): plain ``-hwaccel cuda`` quietly
+    falls back to software decoding, so it would pass for streams NVDEC
+    cannot decode.  An error counts as "no"; it is cached only when the
+    same frame decodes in software, which puts the fault on the GPU (a broken
+    first frame says nothing about it).  A timeout counts as "no" for this
+    call only (a slow file on network storage says nothing about the GPU).
+    """
+    _ensure_detected()
+    backend = _backend
+    hw_args = _HW_DECODE_PROBE_ARGS.get(backend) or _HWACCEL_INPUT_ARGS.get(backend, [])
+    if not hw_args:
+        return False
+    key = (backend, (codec or "").lower(), (pix_fmt or "").lower())
+    with _hw_decode_lock:
+        cached = _hw_decode_ok.get(key)
+        if cached is not None:
+            return cached
+        key_lock = _hw_decode_key_locks.setdefault(key, threading.Lock())
+    with key_lock:
+        with _hw_decode_lock:
+            cached = _hw_decode_ok.get(key)
+        if cached is not None:
+            return cached
+        cmd = [
+            "ffmpeg",
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-xerror",
+            *hw_args,
+            "-i",
+            filepath,
+            "-map",
+            "0:v:0",
+            *_HW_DECODE_PROBE_FILTER.get(backend, []),
+            "-frames:v",
+            "1",
+            "-f",
+            "null",
+            "-",
+        ]
+        try:
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=_HW_DECODE_PROBE_TIMEOUT,
+                stdin=subprocess.DEVNULL,
+                check=False,
+            )
+            ok = result.returncode == 0
+            detail = (result.stderr or "").strip().splitlines()[:1]
+            cache = True
+        except subprocess.TimeoutExpired as e:
+            ok = False
+            detail = [str(e)]
+            cache = False
+        except (OSError, subprocess.SubprocessError) as e:
+            ok = False
+            detail = [str(e)]
+            cache = True
+        if not ok and cache:
+            cache = _software_decode_works(filepath)
+            if not cache:
+                detail = [f"{detail[0] if detail else 'error'} (file also fails in software; not cached)"]
+        if cache:
+            with _hw_decode_lock:
+                _hw_decode_ok[key] = ok
+    if ok:
+        logger.info("Hardware decode (%s) works for %s %s", backend, key[1], key[2])
+    else:
+        logger.warning(
+            "Hardware decode (%s) unavailable for %s %s, decoding in software: %s",
+            backend,
+            key[1],
+            key[2] or "?",
+            detail[0] if detail else "no detail",
+        )
+    return ok
+
+
+def _software_decode_works(filepath: str) -> bool:
+    """Return True if the first video frame of *filepath* decodes on the CPU."""
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-xerror",
+        "-i",
+        filepath,
+        "-map",
+        "0:v:0",
+        "-frames:v",
+        "1",
+        "-f",
+        "null",
+        "-",
+    ]
+    try:
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=_HW_DECODE_PROBE_TIMEOUT,
+            stdin=subprocess.DEVNULL,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
 
 
 def build_video_encode_args(

@@ -10,20 +10,12 @@ from email.utils import formatdate
 from urllib.parse import unquote
 
 from fastapi import APIRouter, Form, HTTPException, Query, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from app.core import config
 from app.core.paths import require_feature, validate_path
-from app.cutter.audio_preview import (
-    get_audio_track_preview,
-    get_track_preview,
-    get_track_remux,
-)
-from app.cutter.audio_transcode import (
-    get_audio_transcode_status,
-    start_background_audio_transcode,
-    wait_for_audio_transcode,
-)
+from app.cutter.audio_preview import get_track_remux
+from app.cutter import hls
 from app.cutter.cut import cut_file
 from app.cutter.jobs import (
     create_job,
@@ -36,12 +28,13 @@ from app.cutter.jobs import (
     load_job_metadata,
     save_job_metadata,
 )
-from app.cutter.preview import (
-    get_preview_path_if_ready,
-    get_preview_status,
-    start_background_transcode,
+from app.cutter.probe import (
+    content_duration,
+    get_ffmpeg_info,
+    needs_hls,
+    needs_transcoding,
+    probe_file,
 )
-from app.cutter.probe import get_ffmpeg_info, needs_transcoding, probe_file
 from app.cutter.thumbnails import generate_thumbnail_strip, generate_thumbnail_strip_cached
 from app.cutter.waveform import generate_waveform
 
@@ -150,6 +143,29 @@ def list_cutter_files(
     return {"files": files}
 
 
+def can_remux_tracks(filepath: str, info: dict, job_id: str) -> bool:
+    """Whether ``/cutter/stream`` can serve a non-default audio track.
+
+    The per-track remux needs a job directory, a browser-native container
+    and a source no larger than ``CUTTER_MAX_DIRECT_REMUX_BYTES`` (so preview
+    startup never waits on a long remux).  For any other direct-play source
+    the player switches to HLS to play a non-default track.
+    """
+    if not job_id:
+        return False
+    if needs_transcoding(
+        info.get("audio_codec", "unknown"),
+        filepath,
+        info.get("video_codec", "") or "",
+    ):
+        return False
+    try:
+        size = os.path.getsize(filepath)
+    except OSError:
+        return False
+    return size <= config.CUTTER_MAX_DIRECT_REMUX_BYTES
+
+
 @router.get("/cutter/probe")
 def cutter_probe(
     path: str = Query(..., max_length=500),
@@ -168,6 +184,12 @@ def cutter_probe(
             resolved,
             info.get("video_codec", "") or "",
         )
+        info["needs_hls"] = needs_hls(info)
+        if info["needs_hls"]:
+            # The HLS playlist ends at the measured content length (an MKV
+            # with start_time > 0 reports more); the timeline must match.
+            info["duration"] = content_duration(resolved, info)
+        info["can_remux_tracks"] = can_remux_tracks(resolved, info, job_id)
 
         if job_id:
             with get_job_meta_lock(job_id):
@@ -229,14 +251,124 @@ def cutter_thumbnails(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# ── HLS preview ─────────────────────────────────────────────────────────
+# Plain ``def`` on purpose: a segment request can wait up to ~90 s for the
+# encoder, which must happen in the threadpool and not on the event loop.
+
+_HLS_PLAYLIST_TYPE = "application/vnd.apple.mpegurl"
+
+
+def _hls_open(file_id: str) -> tuple[hls.HlsSession, dict]:
+    """Decode *file_id* and return (session, probe info) for its HLS preview."""
+    require_feature("cutter")
+    try:
+        source, job_id, base, path = decode_file_id(file_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not job_id:
+        raise HTTPException(status_code=400, detail="file_id has no job id")
+    resolved = resolve_cutter_path(path, source, job_id, base_label=base)
+    if not os.path.isfile(resolved):
+        raise HTTPException(status_code=404, detail="File not found")
+    # Playlist and segment requests of a running preview reuse its probe.
+    existing = hls.find_session(job_id, resolved)
+    if existing is not None:
+        return existing, existing.info
+    try:
+        info = probe_file(resolved)
+    except RuntimeError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    try:
+        session = hls.get_session(job_id, resolved, info)
+    except ValueError as e:
+        try:
+            playable = float(info.get("duration") or 0) > 0
+        except (TypeError, ValueError):
+            playable = False
+        if not playable or not hls.list_renditions(info):
+            raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e))
+    return session, info
+
+
+def _hls_media_type(rendition: str) -> str:
+    return "video/mp4" if rendition == "video" else "audio/mp4"
+
+
+def _hls_file(session: hls.HlsSession, rendition: str, n: int | None) -> FileResponse:
+    try:
+        if n is None:
+            path = hls.get_init_path(session, rendition)
+        else:
+            path = hls.get_segment_path(session, rendition, n)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except hls.SegmentUnavailable as e:
+        raise HTTPException(
+            status_code=503, detail=str(e) or "Segment not available",
+            headers={"Retry-After": "1"},
+        )
+    return FileResponse(path, media_type=_hls_media_type(rendition))
+
+
+@router.get(
+    "/cutter/hls/{file_id}/master.m3u8",
+    summary="HLS master playlist",
+    description="Master playlist listing the video and audio renditions of a source.",
+)
+def cutter_hls_master(file_id: str):
+    _, info = _hls_open(file_id)
+    return Response(
+        hls.build_master_playlist(info),
+        media_type=_HLS_PLAYLIST_TYPE,
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@router.get(
+    "/cutter/hls/{file_id}/{rendition}.m3u8",
+    summary="HLS media playlist",
+    description="VOD media playlist of one rendition (video or audio<index>).",
+)
+def cutter_hls_playlist(file_id: str, rendition: str):
+    session, _ = _hls_open(file_id)
+    if rendition not in session.renditions:
+        raise HTTPException(status_code=404, detail="Unknown rendition")
+    return Response(
+        hls.build_media_playlist(session.duration, rendition),
+        media_type=_HLS_PLAYLIST_TYPE,
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@router.get(
+    "/cutter/hls/{file_id}/{rendition}/init.mp4",
+    summary="HLS init segment",
+    description="fMP4 initialization segment of one rendition.",
+)
+def cutter_hls_init(file_id: str, rendition: str):
+    session, _ = _hls_open(file_id)
+    return _hls_file(session, rendition, None)
+
+
+@router.get(
+    "/cutter/hls/{file_id}/{rendition}/{n}.m4s",
+    summary="HLS media segment",
+    description=(
+        "One fMP4 media segment; waits for the encoder (503 with Retry-After "
+        "when it cannot be delivered in time)."
+    ),
+)
+def cutter_hls_segment(file_id: str, rendition: str, n: int):
+    session, _ = _hls_open(file_id)
+    return _hls_file(session, rendition, n)
+
+
 @router.get("/cutter/stream/{file_id}")
 def cutter_stream(
     file_id: str,
     request: Request,
     audio_stream: int | None = Query(None),
-    transcode: bool = Query(False),
-    audio_only: bool = Query(False),
-    transcode_audio_only: bool = Query(False),
 ):
     require_feature("cutter")
     try:
@@ -265,119 +397,17 @@ def cutter_stream(
                 ),
             )
 
-    needs_tx = needs_transcoding(
-        probe.get("audio_codec", "unknown"),
-        resolved,
-        probe.get("video_codec", "") or "",
-    )
-    source_file_size = os.path.getsize(resolved)
     audio_streams = probe.get("audio_streams", [])
     default_audio_index = audio_streams[0].get("index") if audio_streams else None
 
-    # Reject conflicting parameters
-    if transcode_audio_only and (transcode or audio_only):
-        raise HTTPException(
-            status_code=400,
-            detail="transcode_audio_only cannot be combined with transcode or audio_only",
-        )
-
-    if transcode_audio_only:
-        if audio_stream is None:
-            raise HTTPException(
-                status_code=400,
-                detail="audio_stream required for audio-only transcode",
-            )
-        if not job_id:
-            raise HTTPException(
-                status_code=400,
-                detail="job_id required for audio-only transcode",
-            )
-        start_background_audio_transcode(resolved, audio_stream, job_id)
-
-        # Non-blocking: if the file is already ready, use it; otherwise
-        # return 409 so the client can poll /cutter/preview-status and retry.
-        audio_path = wait_for_audio_transcode(resolved, job_id, audio_stream, timeout=0)
-        if not audio_path:
-            status = get_audio_transcode_status(resolved, job_id, audio_stream)
-            if status.get("state") == "error":
-                logger.error(
-                    "Stream: audio-only transcode error state: %s",
-                    status.get("message"),
-                )
-                raise HTTPException(
-                    status_code=500,
-                    detail=status.get("message") or "Audio-only transcode failed",
-                )
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    "Audio preview not ready yet - poll "
-                    f"/cutter/preview-status/{file_id}"
-                    f"?audio_transcode_stream={audio_stream} and retry"
-                ),
-            )
-        resolved = audio_path
-    elif transcode and needs_tx:
-        if not job_id:
-            raise HTTPException(
-                status_code=400, detail="job_id required for transcoded preview"
-            )
-
-        start_background_transcode(resolved, job_id)
-        status = get_preview_status(resolved, job_id)
-        if status.get("state") == "error":
-            logger.error(
-                "Stream: cached preview error state: %s", status.get("message")
-            )
-            raise HTTPException(
-                status_code=500,
-                detail=status.get("message") or "Preview transcode failed",
-            )
-
-        # Serve the master preview if ready; otherwise return 409 so the
-        # frontend can poll /preview-status and retry when ready.
-        master_path = get_preview_path_if_ready(resolved, job_id)
-        if not master_path:
-            raise HTTPException(
-                status_code=409,
-                detail="Preview not ready yet - poll /cutter/preview-status and retry",
-            )
-        # If a specific audio track is requested, extract it from the master
-        if audio_stream is not None:
-            try:
-                if audio_only:
-                    logger.info(
-                        "Stream: extracting audio-only track %d from master",
-                        audio_stream,
-                    )
-                    resolved = get_audio_track_preview(
-                        master_path, audio_stream, resolved, job_id
-                    )
-                else:
-                    logger.info(
-                        "Stream: extracting full track %d from master %s",
-                        audio_stream,
-                        master_path,
-                    )
-                    resolved = get_track_preview(
-                        master_path, audio_stream, resolved, job_id
-                    )
-            except RuntimeError as e:
-                logger.error("Stream: track extraction failed: %s", e)
-                raise HTTPException(status_code=500, detail=str(e))
-        else:
-            resolved = master_path
-    elif (
+    if (
         audio_stream is not None
-        and job_id
-        and not needs_tx
         and audio_stream != default_audio_index
-        and source_file_size <= config.CUTTER_MAX_DIRECT_REMUX_BYTES
+        and can_remux_tracks(resolved, probe, job_id)
     ):
-        # Only remux for browser-native containers (MP4, WebM, etc.) where
-        # non-default track isolation is meaningful and expected to be quick.
-        # Files that need transcoding (MKV, AVI, etc.) or large originals are
-        # served raw so preview startup doesn't block on a full-file remux.
+        # Other sources (MKV, AVI, large originals) are served raw; the
+        # player uses HLS for their non-default tracks (``can_remux_tracks``
+        # in the probe).
         try:
             resolved = get_track_remux(resolved, audio_stream, job_id)
         except RuntimeError as e:
@@ -466,87 +496,6 @@ def cutter_stream(
             **cache_headers,
         },
     )
-
-
-@router.get("/cutter/preview-status/{file_id}")
-def cutter_preview_status(
-    file_id: str,
-    audio_transcode_stream: int | None = Query(None),
-):
-    require_feature("cutter")
-    try:
-        source, job_id, base, path = decode_file_id(file_id)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-    resolved = resolve_cutter_path(path, source, job_id, base_label=base)
-    if not os.path.isfile(resolved):
-        raise HTTPException(status_code=404, detail="File not found")
-
-    # Audio-only transcode status - uses separate key, bypasses master preview check.
-    # Also kicks off the transcode if not already started, so polling alone is
-    # sufficient to start the work (matches master preview behavior).
-    if audio_transcode_stream is not None:
-        if not job_id:
-            raise HTTPException(
-                status_code=400,
-                detail="job_id required for audio transcode status",
-            )
-        try:
-            info = probe_file(resolved)
-            stream_indices = {s["index"] for s in info.get("audio_streams", [])}
-            if audio_transcode_stream not in stream_indices:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Audio stream index {audio_transcode_stream} not found. "
-                    f"Available: {sorted(stream_indices)}",
-                )
-        except RuntimeError:
-            pass  # Probe failed - let the transcode attempt handle it
-        start_background_audio_transcode(resolved, audio_transcode_stream, job_id)
-        return get_audio_transcode_status(resolved, job_id, audio_transcode_stream)
-
-    def _done_status() -> dict:
-        return {
-            "state": "done",
-            "ready": True,
-            "percent": 100.0,
-            "eta_seconds": 0.0,
-            "elapsed_seconds": 0.0,
-            "message": "",
-        }
-
-    # Fast path for active jobs: avoid expensive ffprobe on every poll.
-    if job_id:
-        status = get_preview_status(resolved, job_id)
-        if status.get("state") in {"running", "error"}:
-            return status
-        if status.get("state") == "done" and status.get("ready"):
-            return status
-
-        meta = load_job_metadata(job_id)
-        if meta and (meta.get("browser_ready") or meta.get("preview_transcoded")):
-            return _done_status()
-
-    try:
-        probe = probe_file(resolved)
-    except RuntimeError as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-    if not needs_transcoding(
-        probe.get("audio_codec", "unknown"),
-        resolved,
-        probe.get("video_codec", "") or "",
-    ):
-        return _done_status()
-
-    if not job_id:
-        raise HTTPException(
-            status_code=400, detail="job_id required for transcoded preview"
-        )
-
-    start_background_transcode(resolved, job_id)
-    return get_preview_status(resolved, job_id)
 
 
 @router.post("/cutter/upload")

@@ -117,6 +117,25 @@ def _get_job_activity_state(
         return state
 
 
+def _job_is_deleting(job_id: str) -> bool:
+    state = _get_job_activity_state(job_id)
+    if state is None:
+        return False
+    with state.condition:
+        return state.deleting
+
+
+def _abort_job_delete(job_id: str) -> None:
+    """Clear the "being deleted" mark after a delete that failed."""
+    state = _get_job_activity_state(job_id)
+    if state is None:
+        return
+    with state.condition:
+        state.deleting = False
+        state.condition.notify_all()
+    _prune_job_activity_state(job_id, state)
+
+
 def _begin_job_operation(
     job_id: str, cancel_event: threading.Event | None = None
 ) -> None:
@@ -203,9 +222,10 @@ def _job_has_active_operations(job_id: str) -> bool:
 
 
 def _cancel_job_operations(job_id: str, timeout: float = _DELETE_WAIT_SECONDS) -> None:
-    state = _get_job_activity_state(job_id)
-    if state is None:
-        return
+    # Always mark the job as being deleted, even with nothing running: work
+    # that starts during the delete (an HLS segment request) must be refused.
+    state = _get_job_activity_state(job_id, create=True)
+    assert state is not None
 
     with state.condition:
         state.deleting = True
@@ -261,13 +281,8 @@ def _remove_tree_with_retries(job_dir: str) -> None:
             time.sleep(_DELETE_RETRY_DELAY * (attempt + 1))
 
 
-# Track in-progress background transcodes to avoid duplicates
-_transcode_locks: dict[str, threading.Event] = {}
-_transcode_lock_guard = threading.Lock()
 _preview_build_locks: dict[str, threading.Lock] = {}
 _preview_build_lock_guard = threading.Lock()
-_preview_status: dict[str, dict] = {}
-_preview_status_guard = threading.Lock()
 _job_activity: dict[str, _JobActivityState] = {}
 _job_activity_guard = threading.Lock()
 
