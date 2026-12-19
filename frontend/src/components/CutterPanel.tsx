@@ -39,6 +39,7 @@ import type {
   AudioTrackConfig,
   ProbeResult,
 } from '@/types'
+import { DownloadIcon } from '@/components/ui/icons'
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -81,8 +82,7 @@ const FILES_COLLAPSED_KEY = 'cutter-wide-files-collapsed'
 const WIDE_QUERY = '(min-width: 1280px)'
 // Columns scroll on their own when the window is too short for their minimum heights.
 const WIDE_COLUMN_CARD = 'glass-strong flex min-h-0 flex-col overflow-y-auto'
-const SECTION_LABEL =
-  'mb-3 text-[0.625rem] font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)]'
+const SECTION_LABEL = 'mb-3 text-[12px] font-medium text-[var(--text-tertiary)]'
 const HLS_NOTE =
   'Preview is converted on the fly because this file, or its selected audio track, ' +
   'cannot be played directly in the browser. Playback may take a few seconds to ' +
@@ -758,16 +758,10 @@ export default function CutterPanel({
     </button>
   )
   const logPanel = (
-    <LogPanel
-      log={log}
-      error={error}
-      hasStarted={hasStarted}
-      color="emerald"
-      idleMessage="Ready to cut..."
-    />
+    <LogPanel log={log} error={error} hasStarted={hasStarted} idleMessage="No cut has run yet" />
   )
   const downloads = outputFiles.length > 0 && jobId && (
-    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg)] px-5 py-2.5 backdrop-blur-sm">
+    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-glass)] px-5 py-2.5 backdrop-blur-sm">
       {outputFiles.map((file) => (
         <div key={file} className="inline-flex items-center gap-2">
           <a
@@ -775,7 +769,7 @@ export default function CutterPanel({
             download
             className="inline-flex items-center gap-1.5 font-mono text-xs text-emerald-400 underline decoration-emerald-400/30 transition-colors hover:decoration-emerald-400"
           >
-            &darr; {file}
+            <DownloadIcon size={14} /> {file}
           </a>
           {form.source === 'server' && (
             <button
@@ -787,7 +781,7 @@ export default function CutterPanel({
                     onError(`Save failed: ${err instanceof Error ? err.message : String(err)}`),
                   )
               }}
-              className="inline-flex items-center gap-1 rounded-md border border-emerald-400/20 bg-emerald-400/5 px-2 py-0.5 text-[0.65rem] text-emerald-400/70 transition-colors hover:border-emerald-400/40 hover:bg-emerald-400/10 hover:text-emerald-400"
+              className="inline-flex items-center gap-1 rounded-md border border-emerald-400/20 bg-emerald-400/5 px-2 py-0.5 text-[12px] text-emerald-400/70 transition-colors hover:border-emerald-400/40 hover:bg-emerald-400/10 hover:text-emerald-400"
               title="Save to original file directory"
             >
               <svg
@@ -804,7 +798,7 @@ export default function CutterPanel({
                 <polyline points="17 21 17 13 7 13 7 21" />
                 <polyline points="7 3 7 8 15 8" />
               </svg>
-              Save to Source
+              Save to source
             </button>
           )}
         </div>
@@ -824,13 +818,13 @@ export default function CutterPanel({
     </>
   )
   const headerButtonClass =
-    'flex h-[38px] cursor-pointer items-center justify-center rounded-[10px] border backdrop-blur-[16px] transition-all duration-200'
+    'flex h-10 cursor-pointer items-center justify-center rounded-lg border transition-colors duration-150'
   const headerButtonIdle =
     'border-[var(--glass-border)] bg-[var(--bg-glass)] text-[var(--text-secondary)] hover:border-[var(--glass-border-hover)] hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-primary)]'
 
   return (
     <PanelLayout
-      title="Media Cutter"
+      title="Media cutter"
       onBack={onBack}
       maxWidth="1100px"
       fill={wideActive}
@@ -838,7 +832,7 @@ export default function CutterPanel({
         <div className="ml-auto flex items-center gap-2">
           {wideActive && (
             <>
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/6 bg-white/[0.03] px-4 py-1.5 text-[0.72rem] text-[var(--text-tertiary)]">
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/6 bg-white/[0.03] px-4 py-1.5 text-[12px] text-[var(--text-tertiary)]">
                 {ffmpegInfo}
               </div>
             </>
@@ -849,7 +843,7 @@ export default function CutterPanel({
             aria-label="Wide layout"
             title="Wide layout"
             onClick={toggleWide}
-            className={`${headerButtonClass} w-[38px] ${
+            className={`${headerButtonClass} w-10 ${
               wide ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-300' : headerButtonIdle
             }`}
           >
@@ -922,7 +916,6 @@ export default function CutterPanel({
                 value={form.source}
                 onChange={handleSourceChange}
                 disabled={locked}
-                color="emerald"
               />
             </FormSection>
 
@@ -934,7 +927,7 @@ export default function CutterPanel({
                     type="text"
                     value={search}
                     onChange={(e) => setPersisted({ search: e.target.value })}
-                    placeholder="Filter directories..."
+                    placeholder="Filter directories"
                     className="input-field input-emerald"
                     disabled={locked}
                   />
@@ -963,14 +956,14 @@ export default function CutterPanel({
                     <div
                       className={`${
                         wideActive ? 'min-h-[120px] flex-1' : 'max-h-[260px]'
-                      } overflow-y-auto rounded-[10px] border border-[var(--border)] bg-[var(--bg-input)] p-[0.4rem]`}
+                      } overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--bg-input)] p-2`}
                     >
                       {isLoadingFiles ? (
-                        <div className="py-4 text-center text-[0.8rem] text-[var(--text-tertiary)]">
+                        <div className="py-4 text-center text-[13px] text-[var(--text-tertiary)]">
                           Loading files...
                         </div>
                       ) : files.length === 0 ? (
-                        <div className="py-4 text-center text-[0.8rem] text-[var(--text-tertiary)]">
+                        <div className="py-4 text-center text-[13px] text-[var(--text-tertiary)]">
                           No media files found
                         </div>
                       ) : (
@@ -982,19 +975,19 @@ export default function CutterPanel({
                               type="button"
                               onClick={() => handleFileSelect(file)}
                               disabled={locked}
-                              className={`flex w-full cursor-pointer items-center gap-[0.6rem] rounded-lg border-none bg-transparent px-3 py-[0.5rem] text-left font-[Geist,sans-serif] transition-colors duration-150 hover:bg-[rgba(255,255,255,0.025)] ${
+                              className={`flex w-full cursor-pointer items-center gap-2 rounded-lg border-none bg-transparent px-3 py-2 text-left font-[Geist,sans-serif] transition-colors duration-150 hover:bg-[rgba(255,255,255,0.025)] ${
                                 isSelected
                                   ? 'bg-[rgba(52,211,153,0.08)] text-[var(--accent-4)]'
                                   : 'text-[var(--text-primary)]'
                               } ${locked ? 'cursor-not-allowed opacity-50' : ''}`}
                             >
-                              <span className="min-w-0 flex-1 truncate text-[0.8rem]">
+                              <span className="min-w-0 flex-1 truncate text-[13px]">
                                 {file.name}
                               </span>
-                              <span className="shrink-0 text-[0.68rem] text-[var(--text-tertiary)]">
+                              <span className="shrink-0 text-[12px] text-[var(--text-tertiary)]">
                                 {formatFileSize(file.size)}
                               </span>
-                              <span className="shrink-0 rounded-[5px] bg-[rgba(52,211,153,0.1)] px-[0.4rem] py-[0.12rem] text-[0.56rem] font-semibold uppercase tracking-[0.04em] text-[var(--accent-4)]">
+                              <span className="shrink-0 rounded-[5px] bg-[rgba(52,211,153,0.1)] px-2 py-[2px] text-[12px] font-medium text-[var(--accent-4)]">
                                 {file.extension}
                               </span>
                             </button>
@@ -1009,15 +1002,15 @@ export default function CutterPanel({
 
             {/* ── Upload tab ────────────────────────────────────── */}
             {form.source === 'upload' && (
-              <FormSection label="Upload File">
+              <FormSection label="Upload file">
                 {uploadProgress >= 0 ? (
-                  <div className="rounded-[10px] border border-[var(--border)] bg-[var(--bg-input)] p-6">
-                    <div className="mb-2 text-center text-[0.8rem] text-[var(--text-secondary)]">
+                  <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-input)] p-6">
+                    <div className="mb-2 text-center text-[13px] text-[var(--text-secondary)]">
                       Uploading... {uploadProgress}%
                     </div>
                     <div className="h-2 overflow-hidden rounded-full bg-[rgba(255,255,255,0.05)]">
                       <div
-                        className="h-full rounded-full bg-[var(--accent-4)] transition-all duration-300"
+                        className="h-full rounded-full bg-[var(--accent-4)] transition-colors duration-150"
                         style={{ width: `${uploadProgress}%` }}
                       />
                     </div>
@@ -1031,16 +1024,16 @@ export default function CutterPanel({
                     onDragLeave={() => setIsDragOver(false)}
                     onDrop={handleDrop}
                     onClick={() => fileInputRef.current?.click()}
-                    className={`flex cursor-pointer flex-col items-center justify-center gap-3 rounded-[10px] border-2 border-dashed ${wideActive ? 'py-6' : 'py-12'} transition-all duration-200 ${
+                    className={`flex cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed ${wideActive ? 'py-6' : 'py-12'} transition-colors duration-150 ${
                       isDragOver
                         ? 'border-[var(--accent-4)] bg-[rgba(52,211,153,0.06)]'
                         : 'border-[var(--border)] bg-[var(--bg-input)] hover:border-[var(--glass-border-hover)] hover:bg-[rgba(255,255,255,0.015)]'
                     }`}
                   >
-                    <span className="text-[1.5rem] text-[var(--text-tertiary)]">
+                    <span className="text-[24px] text-[var(--text-tertiary)]">
                       {isDragOver ? '\u2B07' : '\uD83D\uDCC1'}
                     </span>
-                    <span className="text-[0.85rem] text-[var(--text-secondary)]">
+                    <span className="text-[14px] text-[var(--text-secondary)]">
                       {isDragOver ? 'Drop file here' : 'Drag & drop a file, or click to browse'}
                     </span>
                     <input
@@ -1055,7 +1048,7 @@ export default function CutterPanel({
                 {/* Show selected filename after upload */}
                 {form.filename && probe && uploadProgress < 0 && (
                   <div className="mt-3 flex items-center gap-2 rounded-lg bg-[rgba(52,211,153,0.08)] px-3 py-2">
-                    <span className="text-[0.8rem] text-[var(--accent-4)]">{form.filename}</span>
+                    <span className="text-[13px] text-[var(--accent-4)]">{form.filename}</span>
                   </div>
                 )}
               </FormSection>
@@ -1072,13 +1065,13 @@ export default function CutterPanel({
             <FormSection label="Preview">
               <div className="flex items-center justify-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-input)] py-16">
                 <span className="spinner-md" />
-                <span className="text-[0.85rem] text-[var(--text-tertiary)]">Loading file...</span>
+                <span className="text-[14px] text-[var(--text-tertiary)]">Loading file…</span>
               </div>
             </FormSection>
           )}
 
           {wideActive && !hasFile && !isLoadingFile && (
-            <div className="flex flex-1 items-center justify-center text-[0.85rem] text-[var(--text-tertiary)]">
+            <div className="flex flex-1 items-center justify-center text-[14px] text-[var(--text-tertiary)]">
               Pick a file on the left
             </div>
           )}
@@ -1087,7 +1080,7 @@ export default function CutterPanel({
           {hasFile && (
             <>
               {useHls && !wideActive && (
-                <div className="mb-3 rounded-xl border border-amber-400/30 bg-amber-400/8 px-4 py-3 text-[0.78rem] text-amber-200">
+                <div className="mb-3 rounded-xl border border-amber-400/30 bg-amber-400/8 px-4 py-3 text-[12px] text-amber-200">
                   <p>{HLS_NOTE}</p>
                 </div>
               )}
@@ -1120,7 +1113,7 @@ export default function CutterPanel({
               </FormSection>
 
               {!wideActive && audioTrackSelect && (
-                <FormSection label="Preview Audio Track">{audioTrackSelect}</FormSection>
+                <FormSection label="Preview audio track">{audioTrackSelect}</FormSection>
               )}
 
               {!wideActive && <FormSection label="Trim">{trimControls}</FormSection>}
@@ -1145,8 +1138,7 @@ export default function CutterPanel({
                 log={log}
                 error={error}
                 hasStarted={hasStarted}
-                color="emerald"
-                idleMessage="Ready to cut..."
+                idleMessage="No cut has run yet"
               />
               <JobManager
                 className="shrink-0"
@@ -1180,7 +1172,7 @@ export default function CutterPanel({
           />
 
           <div className="mt-6 flex items-center justify-center">
-            <div className="inline-flex items-center gap-3 rounded-full border border-white/6 bg-white/[0.03] px-5 py-2 text-[0.72rem] text-[var(--text-tertiary)]">
+            <div className="inline-flex items-center gap-3 rounded-full border border-white/6 bg-white/[0.03] px-5 py-2 text-[12px] text-[var(--text-tertiary)]">
               {ffmpegInfo}
             </div>
           </div>
@@ -1196,7 +1188,7 @@ export default function CutterPanel({
  */
 function ffmpegVersionLabel(status: CutterStatus | null, failed: boolean): string {
   if (failed) return 'unavailable'
-  if (!status) return '...'
+  if (!status) return '…'
   if (!status.ffmpeg_available) return 'not found'
   return status.ffmpeg_version || 'unknown version'
 }

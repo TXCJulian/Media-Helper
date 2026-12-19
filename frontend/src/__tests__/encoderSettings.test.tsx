@@ -331,15 +331,11 @@ describe('EncoderSettings sections', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Rules' }))
 
-    expect(screen.getAllByText('Field')[0]?.closest('label')?.className).toContain('text-[0.7rem]')
-    expect(screen.getAllByText('Operator')[0]?.closest('label')?.className).toContain(
-      'text-[0.7rem]',
-    )
-    expect(screen.getAllByText('Value')[0]?.closest('label')?.className).toContain('text-[0.7rem]')
-    expect(screen.getAllByText('Target')[0]?.closest('label')?.className).toContain('text-[0.7rem]')
-    expect(screen.getByText('Fallback target').closest('label')?.className).toContain(
-      'text-[0.7rem]',
-    )
+    expect(screen.getAllByText('Field')[0]?.closest('label')?.className).toContain('text-[12px]')
+    expect(screen.getAllByText('Operator')[0]?.closest('label')?.className).toContain('text-[12px]')
+    expect(screen.getAllByText('Value')[0]?.closest('label')?.className).toContain('text-[12px]')
+    expect(screen.getAllByText('Target')[0]?.closest('label')?.className).toContain('text-[12px]')
+    expect(screen.getByText('Fallback target').closest('label')?.className).toContain('text-[12px]')
   })
 
   it('provides makemkv and standard tools for source_tool conditions', () => {
@@ -384,7 +380,7 @@ describe('EncoderSettings sections', () => {
   it('adds and removes watch folders locally, then saves the explicit list', async () => {
     const { onRefresh } = renderSettings()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Watch Folders' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Watch folders' }))
     fireEvent.click(screen.getByRole('button', { name: 'Add watch folder' }))
     fireEvent.change(screen.getByLabelText('Watch folder 2'), {
       target: { value: '/media/Shows' },
@@ -553,7 +549,7 @@ describe('EncoderSettings sections', () => {
     vi.mocked(api.saveEncoderConfig).mockRejectedValue(new Error('outside allowed roots'))
     const { onRefresh, onError } = renderSettings()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Watch Folders' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Watch folders' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save watch folders' }))
 
     await waitFor(() => expect(onError).toHaveBeenCalledWith('outside allowed roots'))

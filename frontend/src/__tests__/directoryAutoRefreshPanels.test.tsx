@@ -173,7 +173,7 @@ describe('directory panel automatic refresh', () => {
     api.fetchDownloadDirectories.mockResolvedValueOnce({ directories: [selected] })
     render(<DownloaderPanel onError={vi.fn()} onBack={vi.fn()} error="" />)
     await expectInitialSelection()
-    fireEvent.change(screen.getByPlaceholderText('Filter directories...'), {
+    fireEvent.change(screen.getByPlaceholderText('Filter directories'), {
       target: { value: 'raw-search' },
     })
 

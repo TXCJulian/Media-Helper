@@ -26,17 +26,17 @@ export default class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="relative z-1 mx-auto mt-12 max-w-lg">
-          <div className="glass-strong p-8 text-center">
-            <h2 className="mb-3 text-xl font-bold text-[var(--error)]">Something went wrong</h2>
-            <p className="mb-6 text-[0.875rem] text-[var(--text-secondary)]">
+        <div className="mx-auto mt-12 max-w-lg px-6">
+          <div className="glass-strong p-6">
+            <h2 className="mb-2 text-xl leading-7 font-medium">Something went wrong</h2>
+            <p className="mb-6 font-[JetBrains_Mono,monospace] text-[13px] text-red-300">
               {this.state.error?.message}
             </p>
             <button
               onClick={() => this.setState({ hasError: false, error: null })}
-              className="cursor-pointer rounded-xl border-none bg-[var(--accent)] px-6 py-3 font-[Geist,sans-serif] text-[0.875rem] font-semibold text-white transition-all duration-300 hover:-translate-y-px hover:shadow-[0_0_32px_var(--accent-glow-strong),0_4px_20px_rgba(0,0,0,0.3)]"
+              className="h-10 cursor-pointer rounded-lg border-none bg-[var(--text-primary)] px-4 text-sm font-medium text-[var(--bg-base)] transition-opacity duration-150 hover:opacity-90"
             >
-              Try Again
+              Try again
             </button>
           </div>
         </div>

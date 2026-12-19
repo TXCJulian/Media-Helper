@@ -1,6 +1,6 @@
 import IconButton from '@/components/ui/IconButton'
 import StatusPill from '@/components/ui/StatusPill'
-import { PlayIcon, RetryIcon, StopIcon, TrashIcon } from '@/components/ui/icons'
+import { DownloadIcon, PlayIcon, RetryIcon, StopIcon, TrashIcon } from '@/components/ui/icons'
 import { getDownloadItemFileUrl } from '@/lib/api'
 import type { DownloadJob, DownloadStage } from '@/types'
 
@@ -59,7 +59,7 @@ function ItemMessage({ stage, error }: { stage: DownloadStage; error: string }) 
   return (
     <p
       data-testid="item-error"
-      className={`mt-1 text-[0.72rem] ${failed ? 'text-red-400' : 'text-[var(--accent-6)]'}`}
+      className={`mt-1 text-[12px] ${failed ? 'text-red-400' : 'text-[var(--accent-6)]'}`}
     >
       {error}
     </p>
@@ -93,7 +93,7 @@ export default function DownloadJobCard({ job, onCancel, onDelete, onStart, onRe
     <div className="glass-light rounded-[14px] p-4">
       <div className="mb-2 flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="truncate text-[0.88rem] font-medium text-[var(--text-primary)]">
+          <p className="truncate text-[14px] font-medium text-[var(--text-primary)]">
             {job.items[0]?.title || job.url}
           </p>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -108,7 +108,7 @@ export default function DownloadJobCard({ job, onCancel, onDelete, onStart, onRe
               ) : (
                 <span
                   key={stage}
-                  className={`text-[0.68rem] uppercase tracking-[0.1em] ${
+                  className={`text-[12px] ${
                     job.stage === stage
                       ? 'text-[var(--accent-6)]'
                       : reached(stage)
@@ -170,13 +170,13 @@ export default function DownloadJobCard({ job, onCancel, onDelete, onStart, onRe
             className="h-1.5 overflow-hidden rounded-full bg-white/6"
           >
             <div
-              className={`h-full rounded-full bg-[var(--accent-6)] transition-all duration-300 ${overall === null ? 'motion-safe:animate-pulse' : ''}`}
+              className={`h-full rounded-full bg-[var(--accent-6)] transition-colors duration-150 ${overall === null ? 'motion-safe:animate-pulse' : ''}`}
               style={{
                 width: overall === null ? '100%' : `${Math.max(0, Math.min(overall, 100))}%`,
               }}
             />
           </div>
-          <p className="mt-1.5 text-[0.72rem] tabular-nums text-[var(--text-secondary)]">
+          <p className="mt-1.5 text-[12px] tabular-nums text-[var(--text-secondary)]">
             {overall === null ? 'Progress unavailable' : `${overall.toFixed(1)}%`}
           </p>
         </>
@@ -185,7 +185,7 @@ export default function DownloadJobCard({ job, onCancel, onDelete, onStart, onRe
       {job.items.length > 1 && (
         <ul className="mt-3 space-y-1.5 border-t border-white/6 pt-3">
           {job.items.map((item) => (
-            <li key={item.index} className="text-[0.75rem]">
+            <li key={item.index} className="text-[12px]">
               <div className="flex items-center gap-3">
                 <span className="min-w-0 flex-1 truncate text-[var(--text-secondary)]">
                   {item.title}
@@ -201,9 +201,9 @@ export default function DownloadJobCard({ job, onCancel, onDelete, onStart, onRe
                   <a
                     href={getDownloadItemFileUrl(job.job_id, item.index)}
                     download
-                    className="shrink-0 font-mono text-[0.68rem] text-[var(--accent-6)]/70 underline decoration-[var(--accent-6)]/20 hover:decoration-[var(--accent-6)]/60"
+                    className="inline-flex items-center gap-1.5 shrink-0 font-mono text-[12px] text-[var(--accent-6)]/70 underline decoration-[var(--accent-6)]/20 hover:decoration-[var(--accent-6)]/60"
                   >
-                    &darr; Save
+                    <DownloadIcon size={14} /> Save
                   </a>
                 )}
               </div>
@@ -216,14 +216,15 @@ export default function DownloadJobCard({ job, onCancel, onDelete, onStart, onRe
       {job.items.length === 1 && (
         <>
           {job.stage === 'done' && (
-            <div className="mt-2 flex items-center gap-3 text-[0.72rem] text-[var(--text-tertiary)]">
+            <div className="mt-2 flex items-center gap-3 text-[12px] text-[var(--text-tertiary)]">
               <span>{formatSize(job.items[0]!.size)}</span>
               <a
                 href={getDownloadItemFileUrl(job.job_id, job.items[0]!.index)}
                 download
-                className="min-w-0 truncate font-mono text-[0.68rem] text-[var(--accent-6)]/70 underline decoration-[var(--accent-6)]/20 hover:decoration-[var(--accent-6)]/60"
+                className="inline-flex items-center gap-1.5 min-w-0 truncate font-mono text-[12px] text-[var(--accent-6)]/70 underline decoration-[var(--accent-6)]/20 hover:decoration-[var(--accent-6)]/60"
               >
-                &darr; {basename(job.items[0]!.path) || 'Save'}
+                <DownloadIcon size={14} />
+                <span className="truncate">{basename(job.items[0]!.path) || 'Save'}</span>
               </a>
             </div>
           )}
@@ -233,7 +234,7 @@ export default function DownloadJobCard({ job, onCancel, onDelete, onStart, onRe
         </>
       )}
 
-      {job.error && <p className="mt-2 text-[0.78rem] text-red-400">{job.error}</p>}
+      {job.error && <p className="mt-2 text-[12px] text-red-400">{job.error}</p>}
     </div>
   )
 }

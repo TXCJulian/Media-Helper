@@ -45,7 +45,7 @@ function parseTime(value: string): number {
 }
 
 const nudgeBtnClass =
-  'flex h-[42px] w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--bg-input)] text-[0.75rem] font-semibold text-[var(--text-secondary)] transition-all duration-200 hover:border-[var(--glass-border-hover)] hover:bg-[rgba(255,255,255,0.07)] hover:text-[var(--text-primary)]'
+  'flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-input)] text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--glass-border-hover)] hover:bg-[rgba(255,255,255,0.07)] hover:text-[var(--text-primary)]'
 
 export default function TrimControls({
   inPoint,
@@ -150,7 +150,7 @@ export default function TrimControls({
         </div>
 
         {/* Trimmed duration display */}
-        <div className="flex h-[42px] items-center text-[0.825rem] text-[var(--text-secondary)]">
+        <div className="flex h-10 items-center text-[13px] text-[var(--text-secondary)]">
           Duration:&nbsp;
           <span className="font-mono text-[var(--text-primary)]">
             {formatTime(trimmedDuration)}
@@ -161,7 +161,7 @@ export default function TrimControls({
         <button
           type="button"
           onClick={handleReset}
-          className="h-[42px] cursor-pointer rounded-[10px] border border-[var(--border)] bg-[var(--bg-input)] px-4 text-[0.825rem] text-[var(--text-secondary)] transition-all duration-250 hover:bg-[rgba(255,255,255,0.07)] hover:text-[var(--text-primary)]"
+          className="h-10 cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-4 text-[13px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[rgba(255,255,255,0.07)] hover:text-[var(--text-primary)]"
         >
           Reset
         </button>
@@ -170,7 +170,7 @@ export default function TrimControls({
       {/* Range sliders */}
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-3">
-          <span className="w-8 text-[0.75rem] text-[var(--text-tertiary)]">In</span>
+          <span className="w-8 text-[12px] text-[var(--text-tertiary)]">In</span>
           <input
             type="range"
             min={0}
@@ -185,7 +185,7 @@ export default function TrimControls({
           />
         </div>
         <div className="flex items-center gap-3">
-          <span className="w-8 text-[0.75rem] text-[var(--text-tertiary)]">Out</span>
+          <span className="w-8 text-[12px] text-[var(--text-tertiary)]">Out</span>
           <input
             type="range"
             min={0}

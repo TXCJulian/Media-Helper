@@ -163,7 +163,7 @@ function PresetEditorTabs({
         type="button"
         aria-pressed={view === 'guided'}
         onClick={() => onSelectView('guided')}
-        className={`rounded-lg border px-3 py-1.5 text-[0.75rem] font-medium transition ${
+        className={`rounded-lg border px-3 py-1.5 text-[12px] font-medium transition-colors ${
           view === 'guided'
             ? 'border-teal-400/30 bg-teal-400/15 text-teal-300'
             : 'border-white/8 bg-white/4 text-[var(--text-secondary)] hover:text-white'
@@ -175,7 +175,7 @@ function PresetEditorTabs({
         type="button"
         aria-pressed={view === 'raw'}
         onClick={() => onSelectView('raw')}
-        className={`rounded-lg border px-3 py-1.5 text-[0.75rem] font-medium transition ${
+        className={`rounded-lg border px-3 py-1.5 text-[12px] font-medium transition-colors ${
           view === 'raw'
             ? 'border-teal-400/30 bg-teal-400/15 text-teal-300'
             : 'border-white/8 bg-white/4 text-[var(--text-secondary)] hover:text-white'
@@ -359,7 +359,7 @@ export default function PresetEditor({
         <button
           type="button"
           onClick={() => importInput.current?.click()}
-          className="rounded-lg border border-teal-400/25 bg-teal-400/10 px-3 py-2 text-[0.75rem] font-medium text-teal-300"
+          className="rounded-lg border border-teal-400/25 bg-teal-400/10 px-3 py-2 text-[12px] font-medium text-teal-300"
         >
           Import presets
         </button>
@@ -396,7 +396,7 @@ export default function PresetEditor({
             body.FileFormat = asString(body.FileFormat) || 'av_mkv'
             openDraft(body, null)
           }}
-          className="rounded-lg border border-teal-400/25 bg-teal-400/10 px-3 py-2 text-[0.75rem] font-medium text-teal-300 disabled:opacity-50"
+          className="rounded-lg border border-teal-400/25 bg-teal-400/10 px-3 py-2 text-[12px] font-medium text-teal-300 disabled:opacity-50"
         >
           New guided preset
         </button>
@@ -415,7 +415,7 @@ export default function PresetEditor({
               'raw',
             )
           }}
-          className="rounded-lg border border-white/10 bg-white/4 px-3 py-2 text-[0.75rem] text-[var(--text-secondary)] hover:text-white"
+          className="rounded-lg border border-white/10 bg-white/4 px-3 py-2 text-[12px] text-[var(--text-secondary)] hover:text-white"
         >
           New raw preset
         </button>
@@ -423,7 +423,7 @@ export default function PresetEditor({
 
       {importCandidates && (
         <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[rgba(0,0,0,0.2)] p-4">
-          <p className="text-[0.78rem] font-medium text-[var(--text-secondary)]">
+          <p className="text-[12px] font-medium text-[var(--text-secondary)]">
             Choose the presets to import.
           </p>
           <ul
@@ -442,7 +442,7 @@ export default function PresetEditor({
                   }`}
                 >
                   <label
-                    className={`flex cursor-pointer items-start gap-3 text-[0.78rem] ${
+                    className={`flex cursor-pointer items-start gap-3 text-[12px] ${
                       candidate.supported
                         ? 'text-[var(--text-primary)]'
                         : 'text-[var(--text-secondary)] opacity-60'
@@ -467,12 +467,12 @@ export default function PresetEditor({
                         <span className="font-medium text-[var(--text-primary)]">
                           {candidate.name}
                         </span>
-                        <span className="text-[0.72rem] text-[var(--text-secondary)]">
+                        <span className="text-[12px] text-[var(--text-secondary)]">
                           ({candidate.encoder})
                         </span>
                       </div>
                       {!candidate.supported && candidate.reason && (
-                        <span className="mt-1 block text-[0.72rem] text-amber-200">
+                        <span className="mt-1 block text-[12px] text-amber-200">
                           {candidate.reason}
                         </span>
                       )}
@@ -487,7 +487,7 @@ export default function PresetEditor({
               type="button"
               disabled={importing || selectedImportNames.length === 0}
               onClick={() => void importSelectedPresets()}
-              className="rounded-lg border border-teal-400/25 bg-teal-400/10 px-3 py-2 text-[0.75rem] font-medium text-teal-300 disabled:opacity-50"
+              className="rounded-lg border border-teal-400/25 bg-teal-400/10 px-3 py-2 text-[12px] font-medium text-teal-300 disabled:opacity-50"
             >
               {importing ? 'Importing…' : 'Import selected presets'}
             </button>
@@ -499,13 +499,13 @@ export default function PresetEditor({
                 setImportCandidates(null)
                 setSelectedImportNames([])
               }}
-              className="rounded-lg border border-white/8 px-3 py-2 text-[0.75rem] text-[var(--text-secondary)] disabled:opacity-50 hover:text-white"
+              className="rounded-lg border border-white/8 px-3 py-2 text-[12px] text-[var(--text-secondary)] disabled:opacity-50 hover:text-white"
             >
               Cancel import
             </button>
           </div>
           {selectedImportNames.length === 0 && (
-            <p className="text-[0.72rem] text-amber-200">
+            <p className="text-[12px] text-amber-200">
               Select at least one supported preset to import.
             </p>
           )}
@@ -515,7 +515,7 @@ export default function PresetEditor({
       {importSummary && (
         <div
           role="status"
-          className={`rounded-lg border px-3 py-2 text-[0.75rem] ${importSummary.skipped.length || importSummary.unsupported.length ? 'border-amber-400/30 bg-amber-400/10 text-amber-200' : 'border-teal-400/25 bg-teal-400/10 text-teal-200'}`}
+          className={`rounded-lg border px-3 py-2 text-[12px] ${importSummary.skipped.length || importSummary.unsupported.length ? 'border-amber-400/30 bg-amber-400/10 text-amber-200' : 'border-teal-400/25 bg-teal-400/10 text-teal-200'}`}
         >
           Imported {importSummary.imported.length} preset
           {importSummary.imported.length === 1 ? '' : 's'}.
@@ -550,7 +550,7 @@ export default function PresetEditor({
       <ul className="space-y-2" aria-label="Stored presets">
         {presets.map((preset) => (
           <li key={preset.name} className="flex items-center gap-2">
-            <span className="text-[0.75rem] text-[var(--text-secondary)]">{preset.name}</span>
+            <span className="text-[12px] text-[var(--text-secondary)]">{preset.name}</span>
             <IconButton
               label={`Edit ${preset.name}`}
               disabled={!preset.body || saving}
@@ -586,7 +586,7 @@ export default function PresetEditor({
                 />
               </label>
               <div>
-                <span className="block text-[0.78rem] text-[var(--text-secondary)] mb-1">
+                <span className="block text-[12px] text-[var(--text-secondary)] mb-1">
                   Video encoder
                 </span>
                 <EncoderSelect
@@ -602,7 +602,7 @@ export default function PresetEditor({
                 />
               </div>
               <div>
-                <span className="block text-[0.78rem] text-[var(--text-secondary)] mb-1">
+                <span className="block text-[12px] text-[var(--text-secondary)] mb-1">
                   Speed preset
                 </span>
                 <EncoderSelect
@@ -613,7 +613,7 @@ export default function PresetEditor({
                 />
               </div>
               <div>
-                <span className="block text-[0.78rem] text-[var(--text-secondary)] mb-1">
+                <span className="block text-[12px] text-[var(--text-secondary)] mb-1">
                   File format
                 </span>
                 <EncoderSelect
@@ -624,7 +624,7 @@ export default function PresetEditor({
                 />
               </div>
               <div>
-                <span className="block text-[0.78rem] text-[var(--text-secondary)] mb-1">
+                <span className="block text-[12px] text-[var(--text-secondary)] mb-1">
                   Quality type
                 </span>
                 <EncoderSelect
@@ -635,9 +635,7 @@ export default function PresetEditor({
                 />
               </div>
               <div>
-                <span className="block text-[0.78rem] text-[var(--text-secondary)] mb-1">
-                  Quality
-                </span>
+                <span className="block text-[12px] text-[var(--text-secondary)] mb-1">Quality</span>
                 <EncoderSelect
                   aria-label="Quality"
                   value={form.quality}
@@ -647,9 +645,9 @@ export default function PresetEditor({
               </div>
             </div>
           ) : (
-            <label className="grid min-h-0 gap-1 text-[0.78rem] text-[var(--text-secondary)]">
+            <label className="grid min-h-0 gap-1 text-[12px] text-[var(--text-secondary)]">
               Preset JSON
-              <div className="relative flex h-[28rem] max-h-[70vh] min-h-0 overflow-hidden rounded-lg border border-[var(--border)] bg-[#101018] font-mono text-[0.75rem] leading-5">
+              <div className="relative flex h-[448px] max-h-[70vh] min-h-0 overflow-hidden rounded-lg border border-[var(--border)] bg-[#101018] font-mono text-[12px] leading-5">
                 <pre
                   ref={rawLineNumbersRef}
                   aria-hidden="true"
@@ -661,7 +659,7 @@ export default function PresetEditor({
                   <pre
                     ref={rawHighlightRef}
                     aria-hidden="true"
-                    className="pointer-events-none absolute top-0 left-0 m-0 min-h-0 min-w-full w-max whitespace-pre px-3 py-2 font-mono text-[0.75rem] leading-5"
+                    className="pointer-events-none absolute top-0 left-0 m-0 min-h-0 min-w-full w-max whitespace-pre px-3 py-2 font-mono text-[12px] leading-5"
                     dangerouslySetInnerHTML={{ __html: highlightJson(draft.rawText) }}
                   />
                   <textarea
@@ -671,7 +669,7 @@ export default function PresetEditor({
                     onScroll={syncRawScroll}
                     wrap="off"
                     spellCheck={false}
-                    className="relative z-10 h-full min-h-0 w-full resize-none overflow-auto bg-transparent px-3 py-2 font-mono text-[0.75rem] leading-5 text-transparent caret-white outline-none selection:bg-teal-400/25"
+                    className="relative z-10 h-full min-h-0 w-full resize-none overflow-auto bg-transparent px-3 py-2 font-mono text-[12px] leading-5 text-transparent caret-white outline-none selection:bg-teal-400/25"
                   />
                 </div>
               </div>
@@ -679,7 +677,7 @@ export default function PresetEditor({
           )}
 
           {draft.rawError && (
-            <p role="alert" className="text-[0.78rem] text-red-300">
+            <p role="alert" className="text-[12px] text-red-300">
               {draft.rawError}
             </p>
           )}
@@ -688,7 +686,7 @@ export default function PresetEditor({
               type="button"
               disabled={Boolean(draft.rawError) || saving || Boolean(completeLeafError(draft.body))}
               onClick={() => void save()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-400/15 px-3 py-2 text-[0.75rem] font-medium text-teal-300 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-400/15 px-3 py-2 text-[12px] font-medium text-teal-300 disabled:opacity-50"
             >
               <SaveIcon size={14} /> {saving ? 'Saving…' : 'Save preset'}
             </button>
@@ -696,7 +694,7 @@ export default function PresetEditor({
               type="button"
               disabled={saving}
               onClick={() => setDraft(null)}
-              className="rounded-lg border border-white/8 px-3 py-2 text-[0.75rem] text-[var(--text-secondary)] disabled:opacity-50"
+              className="rounded-lg border border-white/8 px-3 py-2 text-[12px] text-[var(--text-secondary)] disabled:opacity-50"
             >
               Cancel
             </button>

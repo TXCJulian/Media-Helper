@@ -321,7 +321,7 @@ describe('CutterPanel wide layout', () => {
       screen.getByTestId('player-extra').querySelector('[aria-haspopup="listbox"]'),
     ).toBeTruthy()
     expect(within(screen.getByTestId('player-footer')).getAllByText('In').length).toBeGreaterThan(0)
-    expect(screen.queryByText('Preview Audio Track')).toBeNull()
+    expect(screen.queryByText('Preview audio track')).toBeNull()
   })
 
   it('hls file gets a badge, not the note', async () => {

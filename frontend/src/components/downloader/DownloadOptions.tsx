@@ -5,6 +5,7 @@ import SegmentedControl from '../ui/SegmentedControl'
 import StyledSelect from '../ui/StyledSelect'
 import ToggleSwitch from '../ui/ToggleSwitch'
 import type { DirectoryEntry, DownloadForm } from '@/types'
+import { ChevronRightIcon } from '@/components/ui/icons'
 
 const CONTAINERS: Record<string, { label: string; value: string }[]> = {
   video: [
@@ -142,7 +143,6 @@ export default function DownloadOptions({
       <FormSection label="Media">
         <div className="space-y-4">
           <SegmentedControl
-            color="cyan"
             options={[
               { label: 'Video', value: 'video' },
               { label: 'Audio', value: 'audio' },
@@ -186,7 +186,7 @@ export default function DownloadOptions({
             type="text"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Filter directories..."
+            placeholder="Filter directories"
             className="input-field input-cyan"
           />
           <DirectorySelect
@@ -205,7 +205,6 @@ export default function DownloadOptions({
 
       <FormSection label="Queue">
         <SegmentedControl
-          color="cyan"
           options={[
             { label: 'Start now', value: 'yes' },
             { label: 'Hold in queue', value: 'no' },
@@ -214,22 +213,23 @@ export default function DownloadOptions({
           onChange={(v) => onChange({ auto_start: v === 'yes' })}
         />
 
-        <div className="mt-[0.85rem]">
+        <div className="mt-3">
           <button
             type="button"
             onClick={() => setShowAdvanced(!showAdvanced)}
-            className="flex cursor-pointer items-center gap-2 border-none bg-none p-0 font-[Geist,sans-serif] text-[0.75rem] text-[var(--text-tertiary)] transition-colors duration-200 hover:text-[var(--text-secondary)]"
+            aria-expanded={showAdvanced}
+            className="flex h-8 cursor-pointer items-center gap-2 border-none bg-none p-0 font-[Geist,sans-serif] text-[13px] text-[var(--text-secondary)] transition-colors duration-150 hover:text-[var(--text-primary)]"
           >
             <span
-              className={`text-[0.55rem] transition-transform duration-200 ${showAdvanced ? 'rotate-90' : ''}`}
+              className={`flex text-[var(--text-tertiary)] transition-transform duration-150 ${showAdvanced ? 'rotate-90' : ''}`}
             >
-              ▶
+              <ChevronRightIcon size={16} />
             </span>
-            Advanced Options
+            Advanced options
           </button>
 
           {showAdvanced && (
-            <div className="mt-3 space-y-4 rounded-[10px] border border-[var(--border)] bg-[rgba(0,0,0,0.2)] p-4">
+            <div className="mt-3 space-y-4 rounded-lg border border-[var(--border)] bg-[rgba(0,0,0,0.2)] p-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="field-label">Subfolder</label>
@@ -287,7 +287,7 @@ export default function DownloadOptions({
                     onChange={(v) => onChange({ codec: v })}
                   />
                   {form.codec !== 'auto' && (
-                    <p className="mt-[0.35rem] text-[0.68rem] leading-snug text-[var(--text-tertiary)]">
+                    <p className="mt-1 text-[12px] leading-snug text-[var(--text-tertiary)]">
                       Re-encoding runs after the download and usually takes longer than the download
                       itself. Leave this on “No re-encode” unless you need a specific codec.
                     </p>
@@ -309,7 +309,7 @@ export default function DownloadOptions({
                         value={form.loudness_target}
                         onChange={(n) => onChange({ loudness_target: n })}
                       />
-                      <p className="mt-[0.35rem] text-[0.68rem] leading-snug text-[var(--text-tertiary)]">
+                      <p className="mt-1 text-[12px] leading-snug text-[var(--text-tertiary)]">
                         Brings every file to the same loudness. The audio will be re-encoded.
                       </p>
                     </div>

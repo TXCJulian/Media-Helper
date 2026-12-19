@@ -1,7 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import IconButton from '@/components/ui/IconButton'
 import StatusPill from '@/components/ui/StatusPill'
-import { PencilIcon, SaveIcon, TrashIcon } from '@/components/ui/icons'
+import {
+  ChevronRightIcon,
+  DownloadIcon,
+  PencilIcon,
+  RefreshIcon,
+  SaveIcon,
+  TrashIcon,
+} from '@/components/ui/icons'
 import { listJobs, deleteJob, getDownloadUrl, saveToSource } from '@/lib/api'
 import type { CutterJob } from '@/types'
 
@@ -85,14 +92,16 @@ export default function JobManager({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className={`flex w-full cursor-pointer items-center gap-2 border border-[var(--glass-border)] bg-[var(--glass-bg)] px-4 py-2.5 text-left text-[0.8rem] font-medium text-white/70 backdrop-blur-sm transition hover:border-emerald-400/30 hover:text-white/90 ${open ? 'rounded-t-xl' : 'rounded-xl'}`}
+        className={`flex w-full cursor-pointer items-center gap-2 border border-[var(--glass-border)] bg-[var(--bg-glass)] px-4 py-2.5 text-left text-[13px] font-medium text-white/70 backdrop-blur-sm transition-colors hover:border-emerald-400/30 hover:text-white/90 ${open ? 'rounded-t-xl' : 'rounded-xl'}`}
       >
-        <span className={`inline-block transition-transform ${open ? 'rotate-90' : ''}`}>
-          &#9654;
+        <span
+          className={`flex text-[var(--text-tertiary)] transition-transform duration-150 ${open ? 'rotate-90' : ''}`}
+        >
+          <ChevronRightIcon size={16} />
         </span>
         Jobs {jobs.length > 0 && `(${jobs.length})`}
         {open && (
-          <span className="ml-auto flex h-[26px] w-[26px] items-center justify-center">
+          <span className="ml-auto flex h-6 w-6 items-center justify-center">
             <button
               type="button"
               onClick={(e) => {
@@ -100,10 +109,10 @@ export default function JobManager({
                 if (!loading) void refresh()
               }}
               disabled={loading}
-              className="flex h-[26px] w-[26px] cursor-pointer items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--bg-input)] text-[0.8rem] text-[var(--text-secondary)] transition-all duration-200 hover:border-[var(--glass-border-hover)] hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-primary)] disabled:cursor-wait disabled:opacity-80"
-              title={loading ? 'Refreshing jobs...' : 'Refresh jobs'}
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--bg-input)] text-[13px] text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--glass-border-hover)] hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-primary)] disabled:cursor-wait disabled:opacity-80"
+              title={loading ? 'Refreshing jobs…' : 'Refresh jobs'}
             >
-              {loading ? <span className="spinner-xs" /> : '\u21BB'}
+              {loading ? <span className="spinner-xs" /> : <RefreshIcon size={14} />}
             </button>
           </span>
         )}
@@ -112,12 +121,12 @@ export default function JobManager({
       {open && (
         <div className="max-h-[min(480px,60vh)] space-y-3 overflow-y-auto rounded-b-xl border border-t-0 border-[var(--glass-border)] bg-black/20 p-4">
           {refreshError && (
-            <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-2 text-[0.72rem] text-red-300">
+            <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-2 text-[12px] text-red-300">
               Failed to refresh jobs: {refreshError}
             </div>
           )}
           {jobs.length === 0 ? (
-            <p className="rounded-[14px] border border-white/6 bg-white/[0.02] py-5 text-center text-[0.8rem] text-[var(--text-tertiary)]">
+            <p className="rounded-[14px] border border-white/6 bg-white/[0.02] py-5 text-center text-[13px] text-[var(--text-tertiary)]">
               No jobs found
             </p>
           ) : (
@@ -125,7 +134,7 @@ export default function JobManager({
               <div key={job.job_id} className="glass-light rounded-[14px] p-4">
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[0.88rem] font-medium text-[var(--text-primary)]">
+                    <p className="truncate text-[14px] font-medium text-[var(--text-primary)]">
                       {job.original_name}
                     </p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -149,7 +158,7 @@ export default function JobManager({
                         </StatusPill>
                       )}
                     </div>
-                    <div className="mt-1.5 flex items-center gap-3 text-[0.72rem] text-[var(--text-secondary)]">
+                    <div className="mt-1.5 flex items-center gap-3 text-[12px] text-[var(--text-secondary)]">
                       <span>{job.source}</span>
                       {showBaseLabel && job.base && (
                         <span className="text-[var(--text-tertiary)]">{job.base}</span>
@@ -194,9 +203,9 @@ export default function JobManager({
                         <a
                           href={getDownloadUrl(job.job_id, file)}
                           download
-                          className="font-mono text-[0.68rem] text-emerald-400/70 underline decoration-emerald-400/20 hover:decoration-emerald-400/60"
+                          className="inline-flex items-center gap-1.5 font-mono text-[12px] text-emerald-400/70 underline decoration-emerald-400/20 hover:decoration-emerald-400/60"
                         >
-                          &darr; {file}
+                          <DownloadIcon size={14} /> {file}
                         </a>
                         {job.source === 'server' && (
                           <button
@@ -214,7 +223,7 @@ export default function JobManager({
                                 )
                                 .finally(() => setSavingFile(null))
                             }}
-                            className="inline-flex items-center gap-0.5 rounded border border-emerald-400/15 bg-emerald-400/5 px-1.5 py-0.5 text-[0.58rem] text-emerald-400/60 transition hover:border-emerald-400/30 hover:text-emerald-400/90"
+                            className="inline-flex items-center gap-0.5 rounded border border-emerald-400/15 bg-emerald-400/5 px-1.5 py-0.5 text-[12px] text-emerald-400/60 transition-colors hover:border-emerald-400/30 hover:text-emerald-400/90"
                             title="Save to original file directory"
                           >
                             {savingFile === `${job.job_id}:${file}` ? (

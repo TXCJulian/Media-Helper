@@ -12,16 +12,10 @@ interface SegmentedControlProps {
    *  `incompatible`, there's no other field whose change would fix it, so
    *  these are hard-disabled rather than dimmed. */
   unavailable?: Map<string, string>
-  color?: 'blue' | 'indigo' | 'rose' | 'emerald' | 'cyan'
 }
 
-const activeClasses = {
-  blue: 'bg-[var(--accent)] text-white shadow-[0_2px_10px_var(--accent-glow)]',
-  indigo: 'bg-[var(--accent-2)] text-white shadow-[0_2px_10px_var(--accent-2-glow)]',
-  rose: 'bg-[var(--accent-3)] text-white shadow-[0_2px_10px_var(--accent-3-glow)]',
-  emerald: 'bg-[var(--accent-4)] text-white shadow-[0_2px_10px_var(--accent-4-glow)]',
-  cyan: 'bg-[var(--accent-6)] text-white shadow-[0_2px_10px_var(--accent-6-glow)]',
-}
+const ACTIVE =
+  'bg-[var(--bg-raised)] text-[var(--text-primary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_0_0_1px_var(--glass-border)]'
 
 export default function SegmentedControl({
   options,
@@ -30,11 +24,10 @@ export default function SegmentedControl({
   disabled,
   incompatible,
   unavailable,
-  color = 'blue',
 }: SegmentedControlProps) {
   return (
     <div
-      className="inline-flex gap-[2px] rounded-[10px] border border-[var(--border)] bg-[var(--bg-input)] p-[3px]"
+      className="inline-flex gap-[2px] rounded-lg border border-[var(--border)] bg-[var(--bg-deep)] p-[2px]"
       role="radiogroup"
     >
       {options.map((opt) => {
@@ -50,14 +43,14 @@ export default function SegmentedControl({
             disabled={disabled || isUnavailable}
             title={isUnavailable ? unavailable?.get(opt.value) : undefined}
             onClick={() => onChange(opt.value)}
-            className={`cursor-pointer rounded-lg border-none px-4 py-[0.45rem] font-[Geist,sans-serif] text-[0.78rem] font-medium transition-all duration-250 ${
+            className={`cursor-pointer h-7 rounded-md border-none px-3 font-[Geist,sans-serif] text-[13px] transition-colors duration-150 ${
               isUnavailable
-                ? `${isActive ? activeClasses[color] : 'bg-transparent text-[var(--text-tertiary)]'} cursor-not-allowed opacity-40`
+                ? `${isActive ? ACTIVE : 'bg-transparent text-[var(--text-secondary)]'} cursor-not-allowed opacity-40`
                 : isActive
-                  ? activeClasses[color]
+                  ? ACTIVE
                   : isIncompat
-                    ? 'bg-transparent text-[var(--text-tertiary)] opacity-50 line-through hover:opacity-70'
-                    : 'bg-transparent text-[var(--text-tertiary)] hover:bg-[rgba(255,255,255,0.025)] hover:text-[var(--text-secondary)]'
+                    ? 'bg-transparent text-[var(--text-secondary)] opacity-50 line-through hover:opacity-70'
+                    : 'bg-transparent text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
             } ${disabled ? 'cursor-not-allowed opacity-50' : ''}`}
           >
             {opt.label}

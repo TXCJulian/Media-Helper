@@ -335,7 +335,7 @@ describe('DownloadJobCard save link', () => {
       />,
     )
     const link = screen.getByRole('link', { name: /My Video\.mp4/ })
-    expect(link.textContent).toContain('↓')
+    expect(link.querySelector('svg')).not.toBeNull()
     expect(link.getAttribute('download')).not.toBeNull()
   })
 
@@ -371,7 +371,7 @@ describe('DownloadJobCard save link', () => {
     const links = screen.getAllByRole('link', { name: /Save/ })
     expect(links).toHaveLength(2)
     for (const link of links) {
-      expect(link.textContent).toContain('↓')
+      expect(link.querySelector('svg')).not.toBeNull()
       expect(link.getAttribute('download')).not.toBeNull()
     }
   })

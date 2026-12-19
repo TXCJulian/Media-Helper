@@ -17,6 +17,7 @@ import {
   stopEncoderReprocessAll,
 } from '@/lib/api'
 import type { EncoderConfig, EncoderHealth, EncoderJob, EncoderPreset, EncoderRule } from '@/types'
+import { ChevronRightIcon } from '@/components/ui/icons'
 
 type EncoderRules = {
   rules: EncoderRule[]
@@ -242,7 +243,7 @@ export default function EncoderPanel({ onBack }: EncoderPanelProps) {
 
   const healthy = health?.status === 'ok'
   const healthLabel = checkingHealth
-    ? 'Checking...'
+    ? 'Checking…'
     : healthy
       ? shortGpuName(health.gpu_name) || health.vendor || 'Online'
       : 'Offline'
@@ -252,14 +253,14 @@ export default function EncoderPanel({ onBack }: EncoderPanelProps) {
       onClick={() => void checkHealth()}
       disabled={checkingHealth}
       title={healthy ? 'Click to re-check encoder connection' : 'Click to retry encoder connection'}
-      className="ml-auto inline-flex cursor-pointer items-center gap-[0.4rem] rounded-[20px] border border-[var(--border)] bg-[var(--bg-input)] px-[0.7rem] py-[0.3rem] text-[0.7rem] font-medium text-[var(--text-tertiary)] transition-all duration-200 hover:border-[var(--glass-border-hover)] hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-secondary)] disabled:cursor-not-allowed disabled:opacity-70"
+      className="ml-auto inline-flex cursor-pointer items-center gap-2 rounded-[20px] border border-[var(--border)] bg-[var(--bg-input)] px-3 py-1 text-[12px] font-medium text-[var(--text-tertiary)] transition-colors duration-150 hover:border-[var(--glass-border-hover)] hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-secondary)] disabled:cursor-not-allowed disabled:opacity-70"
     >
       <span
-        className={`h-[7px] w-[7px] shrink-0 rounded-full transition-colors duration-200 ${
+        className={`h-2 w-2 shrink-0 rounded-full transition-colors duration-150 ${
           checkingHealth
             ? 'animate-pulse bg-yellow-500'
             : healthy
-              ? 'bg-[var(--success)] shadow-[0_0_8px_var(--success-glow)]'
+              ? 'bg-[var(--success)]'
               : 'bg-[var(--error)]'
         }`}
       />
@@ -274,14 +275,14 @@ export default function EncoderPanel({ onBack }: EncoderPanelProps) {
 
   return (
     <div className="encoder-panel">
-      <PanelLayout title="Auto Encoder" onBack={onBack} rightElement={healthPill} maxWidth="920px">
+      <PanelLayout title="Auto encoder" onBack={onBack} rightElement={healthPill} maxWidth="920px">
         {visibleErrors.map(({ key, message }) => (
           <div
             key={key}
             role="alert"
             className="mb-5 flex items-center justify-between rounded-lg border border-red-500/15 bg-red-500/[0.06] px-4 py-2.5"
           >
-            <p className="text-[0.8rem] text-red-400">{message}</p>
+            <p className="text-[13px] text-red-400">{message}</p>
             <button
               type="button"
               aria-label={`Dismiss ${key} error`}
@@ -290,7 +291,7 @@ export default function EncoderPanel({ onBack }: EncoderPanelProps) {
                 else if (key === 'settings') setSettingsError('')
                 else updateJobError(key)
               }}
-              className="ml-3 shrink-0 text-[0.7rem] text-red-400/60"
+              className="ml-3 shrink-0 text-[12px] text-red-400/60"
             >
               dismiss
             </button>
@@ -298,7 +299,7 @@ export default function EncoderPanel({ onBack }: EncoderPanelProps) {
         ))}
 
         {loading && (!config || !rules) ? (
-          <p className="py-8 text-center text-[0.82rem] text-[var(--text-tertiary)]">
+          <p className="py-8 text-center text-[13px] text-[var(--text-tertiary)]">
             Loading encoder configuration…
           </p>
         ) : config && rules ? (
@@ -320,7 +321,7 @@ export default function EncoderPanel({ onBack }: EncoderPanelProps) {
           <button
             type="button"
             onClick={() => void refreshResources(true)}
-            className="mb-6 w-full rounded-xl border border-[var(--accent-5)]/30 bg-[var(--accent-5-glow)] px-4 py-3 text-[0.8rem] font-medium text-[var(--accent-5)]"
+            className="mb-6 w-full rounded-xl border border-[var(--accent-5)]/30 bg-[var(--accent-5-glow)] px-4 py-3 text-[13px] font-medium text-[var(--accent-5)]"
           >
             Retry loading encoder configuration
           </button>
@@ -328,10 +329,10 @@ export default function EncoderPanel({ onBack }: EncoderPanelProps) {
 
         <section aria-label="Active encoder jobs" className="mt-6">
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-[0.72rem] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+            <h3 className="text-[12px] font-medium text-[var(--text-secondary)]">
               Active {activeJobs.length > 0 && `— ${activeJobs.length}`}
             </h3>
-            <span className="text-[0.68rem] text-[var(--text-tertiary)]">
+            <span className="text-[12px] text-[var(--text-tertiary)]">
               {connected ? 'Live updates' : 'Reconnecting…'}
             </span>
           </div>
@@ -349,7 +350,7 @@ export default function EncoderPanel({ onBack }: EncoderPanelProps) {
                 />
               ))
             ) : (
-              <p className="rounded-[14px] border border-white/6 bg-white/[0.02] py-5 text-center text-[0.8rem] text-[var(--text-tertiary)]">
+              <p className="rounded-[14px] border border-white/6 bg-white/[0.02] py-5 text-center text-[13px] text-[var(--text-tertiary)]">
                 No files are being processed right now.
               </p>
             )}
@@ -361,10 +362,12 @@ export default function EncoderPanel({ onBack }: EncoderPanelProps) {
             type="button"
             aria-expanded={historyOpen}
             onClick={() => setHistoryOpen((open) => !open)}
-            className={`flex w-full cursor-pointer items-center gap-2 border border-[var(--glass-border)] bg-[var(--glass-bg)] px-4 py-2.5 text-left text-[0.8rem] font-medium text-white/70 backdrop-blur-sm transition hover:border-[var(--accent-5)]/30 hover:text-white/90 ${historyOpen ? 'rounded-t-xl' : 'rounded-xl'}`}
+            className={`flex w-full cursor-pointer items-center gap-2 border border-[var(--glass-border)] bg-[var(--bg-glass)] px-4 py-2.5 text-left text-[13px] font-medium text-white/70 backdrop-blur-sm transition-colors hover:border-[var(--accent-5)]/30 hover:text-white/90 ${historyOpen ? 'rounded-t-xl' : 'rounded-xl'}`}
           >
-            <span className={`inline-block transition-transform ${historyOpen ? 'rotate-90' : ''}`}>
-              &#9654;
+            <span
+              className={`flex text-[var(--text-tertiary)] transition-transform duration-150 ${historyOpen ? 'rotate-90' : ''}`}
+            >
+              <ChevronRightIcon size={16} />
             </span>
             History {history.length > 0 && `(${history.length})`}
           </button>
@@ -383,7 +386,7 @@ export default function EncoderPanel({ onBack }: EncoderPanelProps) {
                   />
                 ))
               ) : (
-                <p className="py-3 text-center text-[0.8rem] text-[var(--text-tertiary)]">
+                <p className="py-3 text-center text-[13px] text-[var(--text-tertiary)]">
                   Completed and stopped jobs will be listed here.
                 </p>
               )}

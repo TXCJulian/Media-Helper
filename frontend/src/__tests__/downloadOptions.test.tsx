@@ -33,7 +33,7 @@ function renderOptions(patch: Partial<DownloadForm> = {}) {
       onSearchChange={() => {}}
     />,
   )
-  fireEvent.click(screen.getByText('Advanced Options'))
+  fireEvent.click(screen.getByText('Advanced options'))
   return onChange
 }
 

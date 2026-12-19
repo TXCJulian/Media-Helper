@@ -168,14 +168,14 @@ export default function EncoderJobCard({
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2">
-            <h3 className="truncate text-[0.88rem] font-medium text-[var(--text-primary)]">
+            <h3 className="truncate text-[14px] font-medium text-[var(--text-primary)]">
               {basename(job.source_path)}
             </h3>
             {mediumStyle && (
               <StatusPill className={mediumStyle.pillClassName}>{mediumStyle.label}</StatusPill>
             )}
           </div>
-          <p className="mt-1 truncate font-mono text-[0.68rem] text-[var(--text-tertiary)]">
+          <p className="mt-1 truncate font-mono text-[12px] text-[var(--text-tertiary)]">
             {job.source_path}
           </p>
         </div>
@@ -188,7 +188,7 @@ export default function EncoderJobCard({
               aria-expanded={showFacts}
               aria-controls={factsId}
               onClick={() => setShowFacts((visible) => !visible)}
-              className="rounded-md p-1.5 text-white/25 transition hover:bg-teal-500/10 hover:text-teal-300"
+              className="rounded-md p-1.5 text-[var(--text-tertiary)] transition-colors hover:bg-teal-500/10 hover:text-teal-300"
             >
               <InfoIcon />
             </button>
@@ -201,7 +201,7 @@ export default function EncoderJobCard({
               aria-expanded={showLog}
               aria-controls={logId}
               onClick={toggleLog}
-              className="rounded-md p-1.5 text-white/25 transition hover:bg-teal-500/10 hover:text-teal-300"
+              className="rounded-md p-1.5 text-[var(--text-tertiary)] transition-colors hover:bg-teal-500/10 hover:text-teal-300"
             >
               <LogIcon />
             </button>
@@ -213,7 +213,7 @@ export default function EncoderJobCard({
                 aria-label="Approve encoding"
                 title="Approve encoding"
                 onClick={() => onApprove(job.job_id)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-teal-400/20 bg-teal-400/10 px-2.5 py-1.5 text-[0.72rem] font-medium text-teal-300"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-teal-400/20 bg-teal-400/10 px-2.5 py-1.5 text-[12px] font-medium text-teal-300"
               >
                 <PlayIcon size={13} />
                 Approve
@@ -225,7 +225,7 @@ export default function EncoderJobCard({
                 aria-label="Re-evaluate file"
                 disabled={reprocessing}
                 onClick={() => onReprocess(job.job_id)}
-                className="rounded-lg border border-amber-400/20 bg-amber-400/10 px-2.5 py-1.5 text-[0.72rem] font-medium text-amber-300 disabled:cursor-not-allowed disabled:opacity-60"
+                className="rounded-lg border border-amber-400/20 bg-amber-400/10 px-2.5 py-1.5 text-[12px] font-medium text-amber-300 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {reprocessing ? 'Re-evaluating…' : 'Re-evaluate'}
               </button>
@@ -236,7 +236,7 @@ export default function EncoderJobCard({
                   <TrashIcon />
                 </IconButton>
               ) : (
-                <span className="text-[0.68rem] text-[var(--text-tertiary)]">Publishing…</span>
+                <span className="text-[12px] text-[var(--text-tertiary)]">Publishing…</span>
               ))}
           </>
         </div>
@@ -257,7 +257,7 @@ export default function EncoderJobCard({
           return (
             <span
               key={stage}
-              className={`text-[0.68rem] uppercase tracking-[0.1em] ${
+              className={`text-[12px] ${
                 active
                   ? 'text-teal-300'
                   : reached
@@ -275,9 +275,7 @@ export default function EncoderJobCard({
           </StatusPill>
         )}
         {reviewLabel && (
-          <span className="text-[0.68rem] font-medium uppercase tracking-[0.1em] text-amber-300">
-            {reviewLabel}
-          </span>
+          <span className="text-[12px] font-medium text-amber-300">{reviewLabel}</span>
         )}
       </div>
 
@@ -292,11 +290,11 @@ export default function EncoderJobCard({
             className="h-1.5 overflow-hidden rounded-full bg-white/6"
           >
             <div
-              className="h-full rounded-full bg-teal-400 transition-all duration-300"
+              className="h-full rounded-full bg-teal-400 transition-colors duration-150"
               style={{ width: `${Math.max(0, Math.min(job.progress, 100))}%` }}
             />
           </div>
-          <p className="mt-1.5 text-[0.72rem] tabular-nums text-[var(--text-secondary)]">
+          <p className="mt-1.5 text-[12px] tabular-nums text-[var(--text-secondary)]">
             {job.progress.toFixed(1)}%
             {job.stage === 'encoding' && connected && (
               <span> · {remainingTime(job.eta_seconds)}</span>
@@ -306,7 +304,7 @@ export default function EncoderJobCard({
       )}
 
       {(job.preset_name || job.rule_id) && (
-        <p className="mt-2 text-[0.72rem] text-[var(--text-tertiary)]">
+        <p className="mt-2 text-[12px] text-[var(--text-tertiary)]">
           {job.preset_name && <span>Preset: {job.preset_name}</span>}
           {job.preset_name && job.rule_id && <span> · </span>}
           {job.rule_id && <span>Rule: {job.rule_id}</span>}
@@ -314,7 +312,7 @@ export default function EncoderJobCard({
       )}
 
       {outcome && (
-        <p className="mt-2 text-[0.76rem] font-medium tabular-nums text-teal-300">{outcome}</p>
+        <p className="mt-2 text-[12px] font-medium tabular-nums text-teal-300">{outcome}</p>
       )}
 
       {showFacts && hasFacts && (
@@ -326,14 +324,14 @@ export default function EncoderJobCard({
           {factLabels.map((fact) => (
             <span
               key={fact}
-              className="whitespace-pre-line rounded-md border border-white/8 bg-white/4 px-2 py-1 text-[0.7rem] text-[var(--text-secondary)]"
+              className="whitespace-pre-line rounded-md border border-white/8 bg-white/4 px-2 py-1 text-[12px] text-[var(--text-secondary)]"
             >
               {fact}
             </span>
           ))}
           <pre
             aria-label="Raw media facts"
-            className="w-full overflow-x-auto rounded-md bg-black/20 p-2 font-mono text-[0.64rem] text-[var(--text-tertiary)]"
+            className="w-full overflow-x-auto rounded-md bg-black/20 p-2 font-mono text-[12px] text-[var(--text-tertiary)]"
           >
             {JSON.stringify(job.facts, null, 2)}
           </pre>
@@ -342,22 +340,20 @@ export default function EncoderJobCard({
 
       {showLog && hasLog && (
         <div id={logId} className="mt-3 border-t border-white/6 pt-3">
-          {logLoading && (
-            <p className="text-[0.72rem] text-[var(--text-tertiary)]">Loading log…</p>
-          )}
-          {logError && <p className="text-[0.78rem] text-red-400">{logError}</p>}
+          {logLoading && <p className="text-[12px] text-[var(--text-tertiary)]">Loading log…</p>}
+          {logError && <p className="text-[12px] text-red-400">{logError}</p>}
           {log !== null && (
             <>
               <pre
                 aria-label="Encode log"
-                className="max-h-96 w-full overflow-auto rounded-md bg-black/20 p-2 font-mono text-[0.64rem] text-[var(--text-tertiary)]"
+                className="max-h-96 w-full overflow-auto rounded-md bg-black/20 p-2 font-mono text-[12px] text-[var(--text-tertiary)]"
               >
                 {log}
               </pre>
               <a
                 href={logUrl ?? undefined}
                 download={`encode-${job.job_id}.log`}
-                className="mt-2 inline-block text-[0.72rem] text-teal-300 hover:underline"
+                className="mt-2 inline-block text-[12px] text-teal-300 hover:underline"
               >
                 Download log
               </a>
@@ -366,7 +362,7 @@ export default function EncoderJobCard({
         </div>
       )}
 
-      {job.error && <p className="mt-2 text-[0.78rem] text-red-400">{job.error}</p>}
+      {job.error && <p className="mt-2 text-[12px] text-red-400">{job.error}</p>}
     </article>
   )
 }

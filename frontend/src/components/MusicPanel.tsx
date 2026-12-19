@@ -9,6 +9,7 @@ import FormSection from '@/components/ui/FormSection'
 import DirectorySelect from '@/components/ui/DirectorySelect'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import ToggleSwitch from '@/components/ui/ToggleSwitch'
+import { ChevronRightIcon } from '@/components/ui/icons'
 
 interface MusicPanelProps {
   onLog: (log: string[]) => void
@@ -126,7 +127,19 @@ export default function MusicPanel({
   const busy = isLoadingDirs || isRenaming
 
   return (
-    <PanelLayout title="Music Renamer" onBack={onBack}>
+    <PanelLayout
+      title="Music renamer"
+      onBack={onBack}
+      aside={
+        <LogPanel
+          log={log}
+          error={error}
+          hasStarted={hasStarted}
+          idleMessage="No rename has run yet"
+          aside
+        />
+      }
+    >
       <form onSubmit={(e) => void handleSubmit(e)}>
         <FormSection label="Search">
           <div className="flex gap-3">
@@ -173,26 +186,27 @@ export default function MusicPanel({
             onChange={(v) => update('dry_run', v)}
             disabled={busy}
             color="indigo"
-            label="Dry Run"
+            label="Dry run"
           />
 
-          <div className="mt-[0.85rem]">
+          <div className="mt-3">
             <button
               type="button"
               onClick={() => setShowAdvanced(!showAdvanced)}
-              className="flex cursor-pointer items-center gap-2 border-none bg-none p-0 font-[Geist,sans-serif] text-[0.75rem] text-[var(--text-tertiary)] transition-colors duration-200 hover:text-[var(--text-secondary)]"
+              aria-expanded={showAdvanced}
+              className="flex h-8 cursor-pointer items-center gap-2 border-none bg-none p-0 font-[Geist,sans-serif] text-[13px] text-[var(--text-secondary)] transition-colors duration-150 hover:text-[var(--text-primary)]"
             >
               <span
-                className={`text-[0.55rem] transition-transform duration-200 ${showAdvanced ? 'rotate-90' : ''}`}
+                className={`flex text-[var(--text-tertiary)] transition-transform duration-150 ${showAdvanced ? 'rotate-90' : ''}`}
               >
-                ▶
+                <ChevronRightIcon size={16} />
               </span>
-              Advanced Options
+              Advanced options
             </button>
 
             {showAdvanced && (
-              <div className="mt-3 rounded-[10px] border border-[var(--border)] bg-[rgba(0,0,0,0.2)] p-4">
-                <label className="field-label">Lyrics Files (.lrc / .txt)</label>
+              <div className="mt-3 rounded-lg border border-[var(--border)] bg-[rgba(0,0,0,0.2)] p-4">
+                <label className="field-label">Lyrics files (.lrc / .txt)</label>
                 <SegmentedControl
                   options={[
                     { label: 'Rename', value: 'rename' },
@@ -201,9 +215,8 @@ export default function MusicPanel({
                   value={form.lyrics_action}
                   onChange={(v) => update('lyrics_action', v as MusicForm['lyrics_action'])}
                   disabled={busy}
-                  color="indigo"
                 />
-                <p className="mt-[0.35rem] text-[0.68rem] leading-snug text-[var(--text-tertiary)]">
+                <p className="mt-1 text-[12px] leading-snug text-[var(--text-tertiary)]">
                   {form.lyrics_action === 'rename'
                     ? 'Transcribed lyrics follow the song to its new name.'
                     : 'Transcribed lyrics are deleted and must be transcribed again.'}
@@ -216,14 +229,6 @@ export default function MusicPanel({
         <button type="submit" disabled={busy} className="btn-submit btn-indigo">
           {isRenaming ? <span className="spinner-md" /> : 'Rename'}
         </button>
-
-        <LogPanel
-          log={log}
-          error={error}
-          hasStarted={hasStarted}
-          color="indigo"
-          idleMessage="Ready for renaming..."
-        />
       </form>
     </PanelLayout>
   )

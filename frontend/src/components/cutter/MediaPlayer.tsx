@@ -336,8 +336,9 @@ export default function MediaPlayer({
     if (!hls) {
       // Native HLS (Safari): the element lists the renditions itself.
       // AudioTrackList is Safari-only and missing from TypeScript's DOM types.
-      const tracks = (mediaRef.current as (HTMLMediaElement & { audioTracks?: NativeAudioTracks }) | null)
-        ?.audioTracks
+      const tracks = (
+        mediaRef.current as (HTMLMediaElement & { audioTracks?: NativeAudioTracks }) | null
+      )?.audioTracks
       if (!tracks) return
       const applyNative = () => {
         for (let i = 0; i < tracks.length; i++) {
@@ -503,7 +504,7 @@ export default function MediaPlayer({
         tabIndex={0}
         title={previewBadge}
         aria-describedby={badgeTipId}
-        className={`shrink-0 rounded-md border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[0.68rem] font-semibold text-amber-200 outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60 ${
+        className={`shrink-0 rounded-md border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[12px] font-medium text-amber-200 outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60 ${
           isVideo ? 'absolute top-2 left-2 z-10 backdrop-blur-sm' : ''
         }`}
       >
@@ -523,8 +524,8 @@ export default function MediaPlayer({
         type="button"
         onClick={togglePlay}
         className="flex h-9 w-9 items-center justify-center rounded-lg
-                   border border-[var(--glass-border)] bg-[var(--glass-bg)]
-                   text-sm text-white/80 backdrop-blur-sm transition
+                   border border-[var(--glass-border)] bg-[var(--bg-glass)]
+                   text-sm text-white/80 backdrop-blur-sm transition-colors
                    hover:border-emerald-400/40 hover:text-emerald-300"
         aria-label={isPlaying ? 'Pause' : 'Play'}
       >
@@ -537,7 +538,7 @@ export default function MediaPlayer({
         <button
           type="button"
           onClick={() => setMuted((m) => !m)}
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-white/60 transition hover:text-white/90"
+          className="flex h-9 w-9 items-center justify-center rounded-lg text-white/60 transition-colors hover:text-white/90"
           aria-label={muted ? 'Unmute' : 'Mute'}
         >
           {muted || volume === 0 ? (

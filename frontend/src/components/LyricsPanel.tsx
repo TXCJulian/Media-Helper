@@ -17,6 +17,7 @@ import FormSection from '@/components/ui/FormSection'
 import DirectorySelect from '@/components/ui/DirectorySelect'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import ToggleSwitch from '@/components/ui/ToggleSwitch'
+import { ChevronRightIcon, RefreshIcon } from '@/components/ui/icons'
 
 interface LyricsPanelProps {
   onLog: (log: string[]) => void
@@ -314,27 +315,42 @@ export default function LyricsPanel({
       onClick={checkHealth}
       disabled={isTranscribing || isCheckingHealth}
       title={isServiceOk ? 'Click to re-check connection' : 'Click to retry connection'}
-      className="ml-auto inline-flex cursor-pointer items-center gap-[0.4rem] rounded-[20px] border border-[var(--border)] bg-[var(--bg-input)] px-[0.7rem] py-[0.3rem] text-[0.7rem] font-medium text-[var(--text-tertiary)] transition-all duration-200 hover:border-[var(--glass-border-hover)] hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-secondary)] disabled:cursor-not-allowed disabled:opacity-70"
+      className="ml-auto inline-flex cursor-pointer items-center gap-2 rounded-[20px] border border-[var(--border)] bg-[var(--bg-input)] px-3 py-1 text-[12px] font-medium text-[var(--text-tertiary)] transition-colors duration-150 hover:border-[var(--glass-border-hover)] hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-secondary)] disabled:cursor-not-allowed disabled:opacity-70"
     >
       <span
-        className={`h-[7px] w-[7px] shrink-0 rounded-full transition-colors duration-200 ${
+        className={`h-2 w-2 shrink-0 rounded-full transition-colors duration-150 ${
           health === null
             ? 'animate-pulse bg-yellow-500'
             : isServiceOk
-              ? 'bg-[var(--success)] shadow-[0_0_8px_var(--success-glow)]'
+              ? 'bg-[var(--success)]'
               : 'bg-[var(--error)]'
         }`}
       />
       {isServiceOk && health?.gpu_name
         ? shortGpuName(health.gpu_name)
         : health === null
-          ? 'Checking...'
-          : 'Offline'}
+          ? 'Checking…'
+          : isServiceOk
+            ? 'Online'
+            : 'Offline'}
     </button>
   )
 
   return (
-    <PanelLayout title="Lyric Transcriber" onBack={onBack} rightElement={healthPill}>
+    <PanelLayout
+      title="Lyric transcriber"
+      onBack={onBack}
+      aside={
+        <LogPanel
+          log={log}
+          error={error}
+          hasStarted={hasStarted}
+          idleMessage="No transcription has run yet"
+          aside
+        />
+      }
+      rightElement={healthPill}
+    >
       <form onSubmit={handleSubmit}>
         <FormSection label="Search">
           <div className="flex gap-3">
@@ -379,7 +395,7 @@ export default function LyricsPanel({
         {form.directory && (
           <FormSection label="Songs">
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-[0.8rem] text-[var(--text-secondary)]">
+              <span className="text-[13px] text-[var(--text-secondary)]">
                 {selectedFiles.size} / {musicFiles.length} selected
               </span>
               <div className="flex items-center gap-3">
@@ -388,15 +404,15 @@ export default function LyricsPanel({
                   onClick={refreshFiles}
                   disabled={isLoadingFiles}
                   title="Refresh file list"
-                  className="flex h-[26px] w-[26px] cursor-pointer items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--bg-input)] text-[0.8rem] text-[var(--text-secondary)] transition-all duration-200 hover:border-[var(--glass-border-hover)] hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--bg-input)] text-[13px] text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--glass-border-hover)] hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {isLoadingFiles ? <span className="spinner-sm" /> : '↻'}
+                  {isLoadingFiles ? <span className="spinner-sm" /> : <RefreshIcon size={14} />}
                 </button>
                 <button
                   type="button"
                   onClick={selectAll}
                   disabled={busy}
-                  className="cursor-pointer border-none bg-none font-[Geist,sans-serif] text-[0.68rem] font-semibold uppercase tracking-[0.06em] text-[var(--accent-3)] transition-opacity duration-200 hover:opacity-70"
+                  className="cursor-pointer border-none bg-none font-[Geist,sans-serif] text-[12px] font-medium text-[var(--accent-3)] transition-opacity duration-150 hover:opacity-70"
                 >
                   All
                 </button>
@@ -404,26 +420,26 @@ export default function LyricsPanel({
                   type="button"
                   onClick={deselectAll}
                   disabled={busy}
-                  className="cursor-pointer border-none bg-none font-[Geist,sans-serif] text-[0.68rem] font-semibold uppercase tracking-[0.06em] text-[var(--accent-3)] transition-opacity duration-200 hover:opacity-70"
+                  className="cursor-pointer border-none bg-none font-[Geist,sans-serif] text-[12px] font-medium text-[var(--accent-3)] transition-opacity duration-150 hover:opacity-70"
                 >
                   None
                 </button>
               </div>
             </div>
-            <div className="max-h-[210px] overflow-y-auto rounded-[10px] border border-[var(--border)] bg-[var(--bg-input)] p-[0.4rem]">
+            <div className="max-h-[208px] overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--bg-input)] p-2">
               {isLoadingFiles ? (
-                <div className="py-4 text-center text-[0.8rem] text-[var(--text-tertiary)]">
+                <div className="py-4 text-center text-[13px] text-[var(--text-tertiary)]">
                   Loading files...
                 </div>
               ) : musicFiles.length === 0 ? (
-                <div className="py-4 text-center text-[0.8rem] text-[var(--text-tertiary)]">
+                <div className="py-4 text-center text-[13px] text-[var(--text-tertiary)]">
                   No music files found
                 </div>
               ) : (
                 musicFiles.map((file) => (
                   <label
                     key={file.name}
-                    className="flex cursor-pointer items-center gap-[0.6rem] rounded-lg px-2 py-[0.4rem] transition-colors duration-150 hover:bg-[rgba(255,255,255,0.025)]"
+                    className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 transition-colors duration-150 hover:bg-[rgba(255,255,255,0.025)]"
                   >
                     <input
                       type="checkbox"
@@ -432,17 +448,17 @@ export default function LyricsPanel({
                       disabled={busy}
                       className="shrink-0 accent-[var(--accent-3)]"
                     />
-                    <span className="min-w-0 flex-1 truncate text-[0.8rem] text-[var(--text-primary)]">
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--text-primary)]">
                       {file.name}
                     </span>
                     <span className="flex shrink-0 gap-1">
                       {file.has_lrc && (
-                        <span className="rounded-[5px] bg-[var(--success-glow)] px-[0.4rem] py-[0.15rem] text-[0.56rem] font-semibold uppercase tracking-[0.04em] text-[var(--success)]">
+                        <span className="rounded-[5px] bg-[var(--success-glow)] px-2 py-[2px] text-[12px] font-medium text-[var(--success)]">
                           LRC
                         </span>
                       )}
                       {file.has_txt && (
-                        <span className="rounded-[5px] bg-[rgba(96,165,250,0.15)] px-[0.4rem] py-[0.15rem] text-[0.56rem] font-semibold uppercase tracking-[0.04em] text-[#60a5fa]">
+                        <span className="rounded-[5px] bg-[rgba(96,165,250,0.15)] px-2 py-[2px] text-[12px] font-medium text-[#60a5fa]">
                           TXT
                         </span>
                       )}
@@ -466,7 +482,6 @@ export default function LyricsPanel({
               value={form.format}
               onChange={(v) => update('format', v as LyricsForm['format'])}
               disabled={busy}
-              color="rose"
             />
           </div>
 
@@ -476,91 +491,90 @@ export default function LyricsPanel({
               onChange={(v) => update('skip_existing', v)}
               disabled={busy}
               color="rose"
-              label="Skip Existing Lyrics"
+              label="Skip existing lyrics"
             />
           </div>
 
-          <div className="mt-[0.85rem]">
+          <div className="mt-3">
             <button
               type="button"
               onClick={() => setShowAdvanced(!showAdvanced)}
-              className="flex cursor-pointer items-center gap-2 border-none bg-none p-0 font-[Geist,sans-serif] text-[0.75rem] text-[var(--text-tertiary)] transition-colors duration-200 hover:text-[var(--text-secondary)]"
+              aria-expanded={showAdvanced}
+              className="flex h-8 cursor-pointer items-center gap-2 border-none bg-none p-0 font-[Geist,sans-serif] text-[13px] text-[var(--text-secondary)] transition-colors duration-150 hover:text-[var(--text-primary)]"
             >
               <span
-                className={`text-[0.55rem] transition-transform duration-200 ${showAdvanced ? 'rotate-90' : ''}`}
+                className={`flex text-[var(--text-tertiary)] transition-transform duration-150 ${showAdvanced ? 'rotate-90' : ''}`}
               >
-                ▶
+                <ChevronRightIcon size={16} />
               </span>
-              Advanced Options
+              Advanced options
             </button>
 
             {showAdvanced && (
-              <div className="mt-3 rounded-[10px] border border-[var(--border)] bg-[rgba(0,0,0,0.2)] p-4">
-                <div className="mb-[0.65rem]">
-                  <label className="field-label">Whisper Model</label>
+              <div className="mt-3 rounded-lg border border-[var(--border)] bg-[rgba(0,0,0,0.2)] p-4">
+                <div className="mb-3">
+                  <label className="field-label">Whisper model</label>
                   <SegmentedControl
                     options={WHISPER_MODELS}
                     value={form.whisper_model}
                     onChange={(v) => update('whisper_model', v)}
                     disabled={busy}
                     unavailable={unfitWhisperModels}
-                    color="rose"
                   />
-                  <p className="mt-[0.35rem] text-[0.68rem] leading-snug text-[var(--text-tertiary)]">
+                  <p className="mt-1 text-[12px] leading-snug text-[var(--text-tertiary)]">
                     Larger models are more accurate but slower. Turbo is the best all-round choice.
                   </p>
                 </div>
 
-                <div className="mb-[0.65rem]">
-                  <label className="field-label">Vocal Separation Model</label>
+                <div className="mb-3">
+                  <label className="field-label">Vocal separation model</label>
                   <SegmentedControl
                     options={DEMUCS_MODELS}
                     value={form.demucs_model}
                     onChange={(v) => update('demucs_model', v)}
                     disabled={busy || form.no_separation}
-                    color="rose"
                   />
-                  <p className="mt-[0.35rem] text-[0.68rem] leading-snug text-[var(--text-tertiary)]">
+                  <p className="mt-1 text-[12px] leading-snug text-[var(--text-tertiary)]">
                     Htdemucs_ft can give cleaner vocal isolation at similar VRAM cost, but runs
                     slower. Htdemucs is the best alround choice.
                   </p>
                 </div>
 
-                <div className="mb-[0.65rem]">
-                  <label className="field-label">Language (empty = Auto)</label>
+                <div className="mb-3">
+                  <label className="field-label">Language (empty = auto)</label>
                   <input
                     type="text"
                     value={form.language}
                     onChange={(e) => update('language', e.target.value)}
                     placeholder="e.g. de, en, ja"
                     disabled={busy}
-                    className="input-field input-rose !h-9 !text-[0.8rem]"
+                    className="input-field input-rose !h-9 !text-[13px]"
                   />
                 </div>
 
-                <div className="flex flex-col gap-[0.4rem]">
+                <div className="flex flex-col gap-2">
                   <ToggleSwitch
                     checked={form.no_separation}
                     onChange={(v) => update('no_separation', v)}
                     disabled={busy}
                     color="rose"
-                    label="Skip Vocal Separation"
+                    label="Skip vocal separation"
                   />
                   <ToggleSwitch
                     checked={form.no_correction}
                     onChange={(v) => update('no_correction', v)}
                     disabled={busy}
                     color="rose"
-                    label="Skip Genius Correction"
+                    label="Skip Genius correction"
                   />
                 </div>
 
                 {/* One artist/title pair can only describe one song, so these
                     overrides are offered for single-song runs only. */}
                 {isSingleSelection && !form.no_correction && (
-                  <div className="mt-[0.85rem] border-t border-[var(--border)] pt-[0.85rem]">
-                    <label className="field-label">Genius Lookup Override</label>
-                    <p className="mb-[0.5rem] text-[0.68rem] leading-snug text-[var(--text-tertiary)]">
+                  <div className="mt-3 border-t border-[var(--border)] pt-3">
+                    <label className="field-label">Genius lookup override</label>
+                    <p className="mb-2 text-[12px] leading-snug text-[var(--text-tertiary)]">
                       Defaults to the tags in{' '}
                       <span className="text-[var(--text-secondary)]">{selectedFileName}</span>. Set
                       these if the tags are wrong or missing.
@@ -573,7 +587,7 @@ export default function LyricsPanel({
                           onChange={(e) => update('artist_override', e.target.value)}
                           placeholder="Artist"
                           disabled={busy}
-                          className="input-field input-rose !h-9 !text-[0.8rem]"
+                          className="input-field input-rose !h-9 !text-[13px]"
                         />
                       </div>
                       <div className="flex-1">
@@ -583,7 +597,7 @@ export default function LyricsPanel({
                           onChange={(e) => update('title_override', e.target.value)}
                           placeholder="Title"
                           disabled={busy}
-                          className="input-field input-rose !h-9 !text-[0.8rem]"
+                          className="input-field input-rose !h-9 !text-[13px]"
                         />
                       </div>
                     </div>
@@ -595,7 +609,7 @@ export default function LyricsPanel({
         </FormSection>
 
         {noFittingWhisperModel && (
-          <p className="mb-3 text-[0.75rem] text-[var(--error)]" role="alert">
+          <p className="mb-3 text-[12px] text-[var(--error)]" role="alert">
             No available Whisper model fits this GPU.
           </p>
         )}
@@ -607,14 +621,6 @@ export default function LyricsPanel({
         >
           {isTranscribing ? <span className="spinner-md" /> : 'Transcribe'}
         </button>
-
-        <LogPanel
-          log={log}
-          error={error}
-          hasStarted={hasStarted}
-          color="rose"
-          idleMessage="Ready for transcription..."
-        />
       </form>
     </PanelLayout>
   )

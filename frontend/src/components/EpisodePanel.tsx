@@ -136,7 +136,19 @@ export default function EpisodePanel({
   const showSeasonError = touched && !form.season
 
   return (
-    <PanelLayout title="Episode Renamer" onBack={onBack}>
+    <PanelLayout
+      title="Episode renamer"
+      onBack={onBack}
+      aside={
+        <LogPanel
+          log={log}
+          error={error}
+          hasStarted={hasStarted}
+          idleMessage="No rename has run yet"
+          aside
+        />
+      }
+    >
       <form noValidate onSubmit={(e) => void handleSubmit(e)}>
         <FormSection label="Search">
           <div className="flex gap-3">
@@ -150,7 +162,7 @@ export default function EpisodePanel({
                 className={`input-field input-blue ${showSeriesError ? 'input-error' : ''}`}
               />
               {showSeriesError && (
-                <span className="mt-[0.3rem] block text-[0.7rem] text-[var(--error)]">
+                <span className="mt-1 block text-[12px] text-[var(--error)]">
                   Series name is required
                 </span>
               )}
@@ -165,9 +177,7 @@ export default function EpisodePanel({
                 className={`input-field input-blue ${showSeasonError ? 'input-error' : ''}`}
               />
               {showSeasonError && (
-                <span className="mt-[0.3rem] block text-[0.7rem] text-[var(--error)]">
-                  Required
-                </span>
+                <span className="mt-1 block text-[12px] text-[var(--error)]">Required</span>
               )}
             </div>
           </div>
@@ -198,29 +208,28 @@ export default function EpisodePanel({
               value={form.lang}
               onChange={(v) => update('lang', v)}
               disabled={busy}
-              color="blue"
             />
           </div>
 
-          <div className="mt-[0.35rem] flex flex-col gap-2">
+          <div className="mt-1 flex flex-col gap-2">
             <ToggleSwitch
               checked={form.dry_run}
               onChange={(v) => update('dry_run', v)}
               disabled={busy}
               color="blue"
-              label="Dry Run"
+              label="Dry run"
             />
             <ToggleSwitch
               checked={form.assign_seq}
               onChange={(v) => update('assign_seq', v)}
               disabled={busy}
               color="blue"
-              label="Assign Sequence"
+              label="Assign sequence"
             />
           </div>
 
-          <div className="mt-[0.85rem]">
-            <label className="field-label">Match Threshold</label>
+          <div className="mt-3">
+            <label className="field-label">Match threshold</label>
             <div className="flex items-center gap-3">
               <input
                 type="range"
@@ -229,9 +238,9 @@ export default function EpisodePanel({
                 step={0.05}
                 value={form.threshold}
                 onChange={(e) => update('threshold', Number(e.target.value))}
-                className="h-1 flex-1 cursor-pointer appearance-none rounded-sm bg-[rgba(255,255,255,0.07)] outline-none [&::-webkit-slider-thumb]:h-[18px] [&::-webkit-slider-thumb]:w-[18px] [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[var(--accent)] [&::-webkit-slider-thumb]:shadow-[0_0_14px_var(--accent-glow-strong)] [&::-webkit-slider-thumb]:transition-transform [&::-webkit-slider-thumb]:duration-150 hover:[&::-webkit-slider-thumb]:scale-115"
+                className="h-1 flex-1 cursor-pointer appearance-none rounded-sm bg-[rgba(255,255,255,0.07)] outline-none [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[var(--accent)] [&::-webkit-slider-thumb]:transition-transform [&::-webkit-slider-thumb]:duration-150"
               />
-              <span className="min-w-[2.5rem] text-right font-[JetBrains_Mono,monospace] text-[0.8rem] text-[var(--accent-light)]">
+              <span className="min-w-10 text-right font-[JetBrains_Mono,monospace] text-[13px] text-[var(--accent-light)]">
                 {form.threshold}
               </span>
             </div>
@@ -241,14 +250,6 @@ export default function EpisodePanel({
         <button type="submit" disabled={busy} className="btn-submit btn-blue">
           {isRenaming ? <span className="spinner-md" /> : 'Rename'}
         </button>
-
-        <LogPanel
-          log={log}
-          error={error}
-          hasStarted={hasStarted}
-          color="blue"
-          idleMessage="Ready for renaming..."
-        />
       </form>
     </PanelLayout>
   )

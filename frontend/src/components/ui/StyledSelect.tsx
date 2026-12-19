@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ChevronDownIcon } from '@/components/ui/icons'
 
 interface Option {
   label: string
@@ -16,13 +17,11 @@ interface StyledSelectProps {
 }
 
 const focusClasses: Record<SelectColor, string> = {
-  blue: 'border-[var(--accent)] shadow-[0_0_0_3px_var(--accent-glow),0_0_20px_rgba(59,130,246,0.08)]',
-  indigo:
-    'border-[var(--accent-2)] shadow-[0_0_0_3px_var(--accent-2-glow),0_0_20px_rgba(168,85,247,0.08)]',
-  rose: 'border-[var(--accent-3)] shadow-[0_0_0_3px_var(--accent-3-glow),0_0_20px_rgba(244,114,182,0.08)]',
-  emerald:
-    'border-[var(--accent-4)] shadow-[0_0_0_3px_var(--accent-4-glow),0_0_20px_rgba(52,211,153,0.08)]',
-  cyan: 'border-[var(--accent-6)] shadow-[0_0_0_3px_var(--accent-6-glow),0_0_20px_rgba(34,211,238,0.08)]',
+  blue: 'border-[var(--accent)] shadow-[0_0_0_3px_var(--accent-glow)]',
+  indigo: 'border-[var(--accent-2)] shadow-[0_0_0_3px_var(--accent-2-glow)]',
+  rose: 'border-[var(--accent-3)] shadow-[0_0_0_3px_var(--accent-3-glow)]',
+  emerald: 'border-[var(--accent-4)] shadow-[0_0_0_3px_var(--accent-4-glow)]',
+  cyan: 'border-[var(--accent-6)] shadow-[0_0_0_3px_var(--accent-6-glow)]',
 }
 
 const selectedTextClasses: Record<SelectColor, string> = {
@@ -133,7 +132,7 @@ export default function StyledSelect({
             }
           }}
           onKeyDown={handleKeyDown}
-          className={`flex h-[42px] w-full cursor-pointer items-center rounded-[10px] border bg-[var(--bg-input)] pr-9 pl-[0.85rem] text-left font-[Geist,sans-serif] text-[0.875rem] outline-none transition-all duration-250 ${
+          className={`flex h-10 w-full cursor-pointer items-center rounded-lg border bg-[var(--bg-input)] pr-9 pl-3 text-left font-[Geist,sans-serif] text-sm outline-none transition-colors duration-150 ${
             isOpen
               ? `bg-[var(--bg-input-focus)] ${FOCUS_CLASS}`
               : 'border-[var(--border)] hover:border-[var(--glass-border-hover)]'
@@ -142,19 +141,17 @@ export default function StyledSelect({
           <span className="min-w-0 flex-1 truncate text-[var(--text-primary)]">
             {selectedLabel}
           </span>
-          <svg
-            className={`pointer-events-none absolute right-[0.85rem] h-3 w-3 text-[var(--text-secondary)] transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
-            viewBox="0 0 16 16"
-            fill="currentColor"
+          <span
+            className={`pointer-events-none absolute right-3 flex text-[var(--text-tertiary)] transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
           >
-            <path d="M8 11L3 6h10z" />
-          </svg>
+            <ChevronDownIcon size={16} />
+          </span>
         </button>
 
         {isOpen && (
           <div
             ref={listRef}
-            className="absolute z-50 mt-[6px] max-h-[240px] w-full overflow-y-auto rounded-[10px] border border-[var(--glass-border)] bg-[#141420] p-[4px] shadow-[0_8px_32px_rgba(0,0,0,0.5),0_0_0_1px_rgba(255,255,255,0.06)]"
+            className="absolute z-50 mt-2 max-h-[240px] w-full overflow-y-auto rounded-lg border border-[var(--glass-border)] bg-[var(--bg-raised)] p-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)]"
             role="listbox"
           >
             {options.map((opt, i) => {
@@ -167,7 +164,7 @@ export default function StyledSelect({
                   aria-selected={isSelected}
                   onClick={() => handleSelect(opt)}
                   onMouseEnter={() => setFocusedIndex(i)}
-                  className={`cursor-pointer rounded-lg px-[0.75rem] py-[0.5rem] text-[0.84rem] transition-colors duration-100 ${
+                  className={`cursor-pointer rounded-lg px-3 py-2 text-[13px] transition-colors duration-100 ${
                     isSelected
                       ? `font-medium ${selectedTextClasses[color]}`
                       : 'text-[var(--text-primary)]'

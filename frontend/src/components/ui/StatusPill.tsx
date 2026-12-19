@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 /**
- * The small uppercase status tag used on job cards.
+ * The small status tag used on job cards.
  *
  * The shape (radius, padding, weight, letter size) is shared by the cutter and
  * the downloader so a job reads the same in both; the colour is passed in by
@@ -20,7 +20,7 @@ export default function StatusPill({
   return (
     <span
       title={title}
-      className={`shrink-0 rounded px-1.5 py-0.5 text-[0.6rem] font-semibold uppercase tracking-[0.06em] ${className}`}
+      className={`shrink-0 rounded px-1.5 py-0.5 text-[12px] font-medium ${className}`}
     >
       {children}
     </span>

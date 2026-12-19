@@ -14,6 +14,7 @@ import {
   bestAudioCodecForContainer,
 } from '@/lib/codecCompat'
 import type { AudioTrackConfig, AudioStreamInfo } from '@/types'
+import { ChevronRightIcon } from '@/components/ui/icons'
 
 interface OutputSettingsProps {
   outputName: string
@@ -281,7 +282,7 @@ export default function OutputSettings({
       </FormSection>
 
       {!streamCopy && (
-        <FormSection label="Match Source Quality">
+        <FormSection label="Match source quality">
           <ToggleSwitch
             checked={keepQuality}
             onChange={onKeepQualityChange}
@@ -289,29 +290,30 @@ export default function OutputSettings({
             label={keepQuality ? 'On - matching source bitrate' : 'Off - encoder defaults'}
           />
           {keepQuality && sourceVideoBitrate != null && sourceVideoBitrate > 0 && isVideo && (
-            <p className="mt-1 text-[0.68rem] text-white/35">
+            <p className="mt-1 text-[12px] text-white/35">
               Source video: {formatBitrate(sourceVideoBitrate)}
             </p>
           )}
-          <p className="mt-1 text-[0.68rem] text-white/25">
+          <p className="mt-1 text-[12px] text-white/25">
             Re-encoding always causes some quality loss vs stream copy
           </p>
         </FormSection>
       )}
 
       {streamCopy && (
-        <div className="mt-[0.85rem] mb-6">
+        <div className="mt-3 mb-6">
           <button
             type="button"
             onClick={() => setShowAdvanced((prev) => !prev)}
-            className="flex cursor-pointer items-center gap-2 border-none bg-none p-0 font-[Geist,sans-serif] text-[0.75rem] text-[var(--text-tertiary)] transition-colors duration-200 hover:text-[var(--text-secondary)]"
+            aria-expanded={showAdvanced}
+            className="flex h-8 cursor-pointer items-center gap-2 border-none bg-none p-0 font-[Geist,sans-serif] text-[13px] text-[var(--text-secondary)] transition-colors duration-150 hover:text-[var(--text-primary)]"
           >
             <span
-              className={`text-[0.55rem] transition-transform duration-200 ${showAdvanced ? 'rotate-90' : ''}`}
+              className={`flex text-[var(--text-tertiary)] transition-transform duration-150 ${showAdvanced ? 'rotate-90' : ''}`}
             >
-              ▶
+              <ChevronRightIcon size={16} />
             </span>
-            Advanced Output Options
+            Advanced output options
           </button>
         </div>
       )}
@@ -319,13 +321,12 @@ export default function OutputSettings({
       {showAdvancedContent && (
         <div className="space-y-2">
           {!streamCopy && isVideo && (
-            <FormSection label="Video Codec">
+            <FormSection label="Video codec">
               <SegmentedControl
                 options={videoCodecOptions}
                 value={codec}
                 onChange={handleCodecChange}
                 incompatible={incompatCodecs}
-                color="emerald"
               />
             </FormSection>
           )}
@@ -336,12 +337,11 @@ export default function OutputSettings({
               value={container}
               onChange={handleContainerChange}
               incompatible={incompatContainers}
-              color="emerald"
             />
           </FormSection>
 
           {audioStreams.length > 0 && !(streamCopy && !isVideo) && (
-            <FormSection label="Audio Tracks">
+            <FormSection label="Audio tracks">
               <div className="space-y-2">
                 {audioStreams.map((stream, i) => {
                   const track = audioTracks.find((t) => t.streamIndex === stream.index)
@@ -354,12 +354,12 @@ export default function OutputSettings({
                       className={`rounded-lg border px-3 py-2 transition-colors ${
                         mode === 'remove'
                           ? 'border-red-500/25 bg-red-500/8'
-                          : 'border-[var(--glass-border)] bg-[var(--glass-bg)]'
+                          : 'border-[var(--glass-border)] bg-[var(--bg-glass)]'
                       }`}
                     >
                       <div className="flex items-center gap-2">
                         <span
-                          className={`min-w-0 flex-1 truncate text-[0.75rem] ${
+                          className={`min-w-0 flex-1 truncate text-[12px] ${
                             mode === 'remove' ? 'text-white/45' : 'text-white/70'
                           }`}
                         >
@@ -398,7 +398,6 @@ export default function OutputSettings({
                             options={filteredAudioCodecs}
                             value={trackCodec}
                             onChange={(value) => updateTrack(stream.index, { codec: value })}
-                            color="emerald"
                           />
                         </div>
                       )}

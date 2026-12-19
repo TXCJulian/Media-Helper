@@ -200,11 +200,11 @@ export default function EncoderSelect({
         onKeyDown={handleKeyDown}
         onChange={onChange as unknown as React.ChangeEventHandler<HTMLButtonElement>}
         disabled={disabled}
-        className={`encoder-select flex h-[42px] w-full cursor-pointer items-center justify-between rounded-[10px] border bg-[var(--bg-input)] pr-9 pl-[0.85rem] text-left font-[Geist,sans-serif] text-[0.875rem] outline-none transition-all duration-250 ${
+        className={`encoder-select flex h-10 w-full cursor-pointer items-center justify-between rounded-lg border bg-[var(--bg-input)] pr-9 pl-3 text-left font-[Geist,sans-serif] text-[14px] outline-none transition-colors duration-150 ${
           disabled ? 'cursor-not-allowed opacity-50' : ''
         } ${
           isOpen
-            ? 'border-[var(--accent-5)] bg-[var(--bg-input-focus)] shadow-[0_0_0_3px_var(--accent-5-glow),0_0_20px_rgba(45,212,191,0.08)]'
+            ? 'border-[var(--accent-5)] bg-[var(--bg-input-focus)] shadow-[0_0_0_3px_var(--accent-5-glow)]'
             : 'border-[var(--border)] hover:border-[var(--glass-border-hover)]'
         }`}
       >
@@ -215,7 +215,7 @@ export default function EncoderSelect({
         </span>
         {/* Caret */}
         <svg
-          className={`pointer-events-none absolute right-[0.85rem] h-3 w-3 text-[var(--text-secondary)] transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+          className={`pointer-events-none absolute right-3 h-3 w-3 text-[var(--text-secondary)] transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
           viewBox="0 0 16 16"
           fill="currentColor"
         >
@@ -228,7 +228,7 @@ export default function EncoderSelect({
         <div
           ref={listRef}
           id={listboxId}
-          className="absolute z-50 mt-[6px] max-h-[240px] w-full overflow-y-auto rounded-[10px] border border-[var(--glass-border)] bg-[#141420] p-[4px] shadow-[0_8px_32px_rgba(0,0,0,0.5),0_0_0_1px_rgba(255,255,255,0.06)]"
+          className="absolute z-50 mt-2 max-h-[240px] w-full overflow-y-auto rounded-lg border border-[var(--glass-border)] bg-[var(--bg-raised)] p-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)]"
           role="listbox"
           aria-label={ariaLabel}
           tabIndex={-1}
@@ -247,7 +247,7 @@ export default function EncoderSelect({
                   if (!option.disabled) handleSelect(option.value)
                 }}
                 onMouseEnter={() => setFocusedIndex(i)}
-                className={`flex cursor-pointer items-center justify-between rounded-lg px-[0.75rem] py-[0.5rem] text-[0.84rem] transition-colors duration-100 ${
+                className={`flex cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-[13px] transition-colors duration-100 ${
                   option.disabled ? 'cursor-not-allowed opacity-40' : ''
                 } ${
                   isSelected ? 'font-medium text-[var(--accent-5)]' : 'text-[var(--text-primary)]'

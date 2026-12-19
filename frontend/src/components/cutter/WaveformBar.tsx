@@ -323,7 +323,7 @@ export default function WaveformBar({
       ? 'min-h-0 flex-1 rounded-xl border border-[var(--glass-border)] overflow-hidden'
       : size === 'large'
         ? 'h-[280px] rounded-xl border border-[var(--glass-border)] overflow-hidden'
-        : 'h-[56px] rounded-lg border border-[var(--glass-border)] overflow-hidden'
+        : 'h-14 rounded-lg border border-[var(--glass-border)] overflow-hidden'
 
   return (
     <div className={`${containerClass} relative`}>

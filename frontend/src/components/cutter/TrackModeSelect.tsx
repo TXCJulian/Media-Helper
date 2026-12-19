@@ -112,11 +112,11 @@ export default function TrackModeSelect({
         }}
         onKeyDown={handleKeyDown}
         disabled={disabled}
-        className={`flex h-[32px] min-w-[112px] items-center rounded-[8px] border bg-[var(--bg-input)] pr-8 pl-2.5 text-left text-[0.72rem] outline-none transition-all duration-200 ${
+        className={`flex h-8 min-w-[112px] items-center rounded-[8px] border bg-[var(--bg-input)] pr-8 pl-2.5 text-left text-[12px] outline-none transition-colors duration-150 ${
           disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
         } ${
           isOpen
-            ? 'border-[var(--accent-4)] bg-[var(--bg-input-focus)] shadow-[0_0_0_2px_var(--accent-4-glow),0_0_16px_rgba(52,211,153,0.08)]'
+            ? 'border-[var(--accent-4)] bg-[var(--bg-input-focus)] shadow-[0_0_0_2px_var(--accent-4-glow)]'
             : 'border-[var(--border)] hover:border-[var(--glass-border-hover)]'
         }`}
       >
@@ -124,7 +124,7 @@ export default function TrackModeSelect({
           {selectedOption?.label ?? value}
         </span>
         <svg
-          className={`pointer-events-none absolute right-2.5 h-3 w-3 text-[var(--text-secondary)] transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+          className={`pointer-events-none absolute right-2.5 h-3 w-3 text-[var(--text-secondary)] transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
           viewBox="0 0 16 16"
           fill="currentColor"
         >
@@ -135,7 +135,7 @@ export default function TrackModeSelect({
       {isOpen && options.length > 0 && (
         <div
           ref={listRef}
-          className="absolute right-0 z-50 mt-[6px] max-h-[220px] min-w-[140px] overflow-y-auto rounded-[10px] border border-[var(--glass-border)] bg-[#141420] p-[4px] shadow-[0_8px_32px_rgba(0,0,0,0.5),0_0_0_1px_rgba(255,255,255,0.06)]"
+          className="absolute right-0 z-50 mt-2 max-h-[220px] min-w-[140px] overflow-y-auto rounded-lg border border-[var(--glass-border)] bg-[var(--bg-raised)] p-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)]"
           role="listbox"
         >
           {options.map((opt, i) => {
@@ -149,7 +149,7 @@ export default function TrackModeSelect({
                 aria-selected={isSelected}
                 onClick={() => handleSelect(opt.value)}
                 onMouseEnter={() => setFocusedIndex(i)}
-                className={`w-full cursor-pointer truncate rounded-lg px-[0.7rem] py-[0.46rem] text-left text-[0.78rem] transition-colors duration-100 ${
+                className={`w-full cursor-pointer truncate rounded-lg px-3 py-2 text-left text-[12px] transition-colors duration-100 ${
                   isSelected ? 'font-medium text-[var(--accent-4)]' : 'text-[var(--text-primary)]'
                 } ${isFocused ? 'bg-[var(--bg-glass-hover)]' : 'bg-transparent'}`}
               >

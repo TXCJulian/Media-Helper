@@ -128,7 +128,7 @@ function SectionButton({
       type="button"
       aria-expanded={open}
       onClick={() => onToggle(section)}
-      className={`rounded-xl border px-3 py-2 text-[0.78rem] font-medium transition ${
+      className={`rounded-xl border px-3 py-2 text-[12px] font-medium transition-colors ${
         open
           ? 'border-teal-400/30 bg-teal-400/15 text-teal-300'
           : 'border-white/8 bg-white/4 text-[var(--text-secondary)] hover:border-white/15 hover:text-white'
@@ -510,7 +510,7 @@ export default function EncoderSettings({
     >
       <div className="flex flex-wrap gap-2">
         <SectionButton
-          label="Watch Folders"
+          label="Watch folders"
           section="watch"
           open={openSection === 'watch'}
           onToggle={toggle}
@@ -531,7 +531,7 @@ export default function EncoderSettings({
 
       {openSection === 'watch' && (
         <div className="mt-4 space-y-3 rounded-xl border border-[var(--border)] bg-[rgba(0,0,0,0.2)] p-4">
-          <label className="block text-[0.72rem] font-medium text-[var(--text-secondary)]">
+          <label className="block text-[12px] font-medium text-[var(--text-secondary)]">
             Search available folders
             <input
               value={directorySearch}
@@ -541,7 +541,7 @@ export default function EncoderSettings({
             />
           </label>
           {watchPaths.length === 0 && (
-            <p className="text-[0.76rem] text-[var(--text-tertiary)]">
+            <p className="text-[12px] text-[var(--text-tertiary)]">
               Watching is paused until a folder is added and saved.
             </p>
           )}
@@ -575,7 +575,7 @@ export default function EncoderSettings({
                   setWatchDirty(true)
                   setWatchPaths((current) => current.filter((_, itemIndex) => itemIndex !== index))
                 }}
-                className="rounded-lg border border-red-400/20 bg-red-400/8 px-3 py-2 text-[0.75rem] text-red-300 transition hover:bg-red-400/15"
+                className="rounded-lg border border-red-400/20 bg-red-400/8 px-3 py-2 text-[12px] text-red-300 transition-colors hover:bg-red-400/15"
               >
                 Remove
               </button>
@@ -589,7 +589,7 @@ export default function EncoderSettings({
                 setWatchDirty(true)
                 setWatchPaths((current) => [...current, ''])
               }}
-              className="rounded-lg border border-teal-400/25 bg-teal-400/10 px-3 py-2 text-[0.75rem] font-medium text-teal-300 transition hover:bg-teal-400/20"
+              className="rounded-lg border border-teal-400/25 bg-teal-400/10 px-3 py-2 text-[12px] font-medium text-teal-300 transition-colors hover:bg-teal-400/20"
             >
               Add watch folder
             </button>
@@ -597,7 +597,7 @@ export default function EncoderSettings({
               type="button"
               disabled={savingPaths}
               onClick={() => void savePaths()}
-              className="rounded-lg border border-teal-500/30 bg-teal-500/15 px-3 py-2 text-[0.75rem] font-medium text-teal-300 transition hover:bg-teal-500/25 disabled:opacity-50"
+              className="rounded-lg border border-teal-500/30 bg-teal-500/15 px-3 py-2 text-[12px] font-medium text-teal-300 transition-colors hover:bg-teal-500/25 disabled:opacity-50"
             >
               {savingPaths ? 'Saving…' : 'Save watch folders'}
             </button>
@@ -626,13 +626,13 @@ export default function EncoderSettings({
                 className="rounded-xl border border-[var(--border)] bg-[rgba(0,0,0,0.2)] p-3"
               >
                 <div className="flex flex-wrap items-end gap-2">
-                  <label className="min-w-[10rem] flex-1 text-[0.7rem] text-[var(--text-secondary)]">
+                  <label className="min-w-[160px] flex-1 text-[12px] text-[var(--text-secondary)]">
                     Rule name
                     <input
                       aria-label={`Rule ${ruleIndex + 1} name`}
                       value={rule.id}
                       onChange={(event) => updateRule(ruleIndex, { id: event.target.value })}
-                      className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-2.5 py-2 text-[0.78rem] text-[var(--text-primary)]"
+                      className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-2.5 py-2 text-[12px] text-[var(--text-primary)]"
                     />
                   </label>
                   <button
@@ -640,7 +640,7 @@ export default function EncoderSettings({
                     disabled={ruleIndex === 0}
                     aria-label={`Move rule ${rule.id} up`}
                     onClick={() => moveRule(ruleIndex, -1)}
-                    className="rounded-lg border border-white/8 bg-white/4 px-2.5 py-1.5 text-[0.75rem] text-[var(--text-secondary)] transition hover:text-white disabled:opacity-30 disabled:cursor-not-allowed"
+                    className="rounded-lg border border-white/8 bg-white/4 px-2.5 py-1.5 text-[12px] text-[var(--text-secondary)] transition-colors hover:text-white disabled:opacity-30 disabled:cursor-not-allowed"
                   >
                     ↑
                   </button>
@@ -649,7 +649,7 @@ export default function EncoderSettings({
                     disabled={ruleIndex === draftRules.length - 1}
                     aria-label={`Move rule ${rule.id} down`}
                     onClick={() => moveRule(ruleIndex, 1)}
-                    className="rounded-lg border border-white/8 bg-white/4 px-2.5 py-1.5 text-[0.75rem] text-[var(--text-secondary)] transition hover:text-white disabled:opacity-30 disabled:cursor-not-allowed"
+                    className="rounded-lg border border-white/8 bg-white/4 px-2.5 py-1.5 text-[12px] text-[var(--text-secondary)] transition-colors hover:text-white disabled:opacity-30 disabled:cursor-not-allowed"
                   >
                     ↓
                   </button>
@@ -663,7 +663,7 @@ export default function EncoderSettings({
                         current.filter((_, itemIndex) => itemIndex !== ruleIndex),
                       )
                     )}
-                    className="rounded-lg border border-red-400/20 bg-red-400/8 px-2.5 py-1.5 text-[0.72rem] text-red-300 transition hover:bg-red-400/15"
+                    className="rounded-lg border border-red-400/20 bg-red-400/8 px-2.5 py-1.5 text-[12px] text-red-300 transition-colors hover:bg-red-400/15"
                   >
                     Remove
                   </button>
@@ -673,12 +673,10 @@ export default function EncoderSettings({
                   {rule.conditions.map((condition, conditionIndex) => (
                     <div key={conditionIndex}>
                       {conditionIndex > 0 && (
-                        <p className="mb-2 text-[0.62rem] font-semibold tracking-[0.12em] text-teal-300">
-                          AND
-                        </p>
+                        <p className="mb-2 text-[12px] font-medium text-teal-300">AND</p>
                       )}
                       <div className="grid gap-2 sm:grid-cols-[1fr_5rem_1fr_auto]">
-                        <label className="field-label text-[0.7rem] text-[var(--text-secondary)]">
+                        <label className="field-label text-[12px] text-[var(--text-secondary)]">
                           Field
                           <EncoderSelect
                             aria-label={`${rule.id} condition ${conditionIndex + 1} field`}
@@ -703,7 +701,7 @@ export default function EncoderSettings({
                             options={FIELDS}
                           />
                         </label>
-                        <label className="field-label text-[0.7rem] text-[var(--text-secondary)]">
+                        <label className="field-label text-[12px] text-[var(--text-secondary)]">
                           Operator
                           <EncoderSelect
                             aria-label={`${rule.id} condition ${conditionIndex + 1} operator`}
@@ -715,7 +713,7 @@ export default function EncoderSettings({
                             options={operatorsFor(condition.field)}
                           />
                         </label>
-                        <label className="field-label text-[0.7rem] text-[var(--text-secondary)]">
+                        <label className="field-label text-[12px] text-[var(--text-secondary)]">
                           Value
                           {BOOLEAN_FIELDS.has(condition.field) ? (
                             <EncoderSelect
@@ -767,7 +765,7 @@ export default function EncoderSettings({
                               ),
                             })
                           }
-                          className="self-end rounded-lg p-1.5 text-[0.85rem] text-red-300/70 transition hover:bg-red-400/10 hover:text-red-300"
+                          className="self-end rounded-lg p-1.5 text-[14px] text-red-300/70 transition-colors hover:bg-red-400/10 hover:text-red-300"
                         >
                           ×
                         </button>
@@ -785,11 +783,11 @@ export default function EncoderSettings({
                         conditions: [...rule.conditions, initialCondition()],
                       })
                     }
-                    className="rounded-lg border border-teal-400/20 bg-teal-400/8 px-2.5 py-1 text-[0.72rem] font-medium text-teal-300 transition hover:bg-teal-400/15"
+                    className="rounded-lg border border-teal-400/20 bg-teal-400/8 px-2.5 py-1 text-[12px] font-medium text-teal-300 transition-colors hover:bg-teal-400/15"
                   >
                     + AND condition
                   </button>
-                  <label className="field-label min-w-[10rem] text-[0.7rem] text-[var(--text-secondary)]">
+                  <label className="field-label min-w-[160px] text-[12px] text-[var(--text-secondary)]">
                     Target
                     <EncoderSelect
                       aria-label={`Target for ${rule.id}`}
@@ -806,10 +804,8 @@ export default function EncoderSettings({
               </li>
             ))}
             <li className="rounded-xl border border-dashed border-white/15 bg-white/2 p-3">
-              <span className="text-[0.74rem] font-medium text-[var(--text-secondary)]">
-                Fallback
-              </span>
-              <label className="field-label mt-2 block text-[0.7rem] text-[var(--text-secondary)]">
+              <span className="text-[12px] font-medium text-[var(--text-secondary)]">Fallback</span>
+              <label className="field-label mt-2 block text-[12px] text-[var(--text-secondary)]">
                 Fallback target
                 <EncoderSelect
                   aria-label="Fallback target"
@@ -844,7 +840,7 @@ export default function EncoderSettings({
                   },
                 ])
               )}
-              className="rounded-lg border border-teal-400/25 bg-teal-400/10 px-3 py-2 text-[0.75rem] font-medium text-teal-300 transition hover:bg-teal-400/20"
+              className="rounded-lg border border-teal-400/25 bg-teal-400/10 px-3 py-2 text-[12px] font-medium text-teal-300 transition-colors hover:bg-teal-400/20"
             >
               Add rule
             </button>
@@ -852,14 +848,14 @@ export default function EncoderSettings({
               type="button"
               disabled={savingRules}
               onClick={() => void saveRules()}
-              className="rounded-lg border border-teal-500/30 bg-teal-500/15 px-3 py-2 text-[0.75rem] font-medium text-teal-300 transition hover:bg-teal-500/25 disabled:opacity-50"
+              className="rounded-lg border border-teal-500/30 bg-teal-500/15 px-3 py-2 text-[12px] font-medium text-teal-300 transition-colors hover:bg-teal-500/25 disabled:opacity-50"
             >
               {savingRules ? 'Saving…' : 'Save rules'}
             </button>
           </div>
 
           <div className="rounded-xl border border-amber-400/30 bg-amber-400/8 px-4 py-3">
-            <p className="text-[0.78rem] text-amber-200">
+            <p className="text-[12px] text-amber-200">
               Re-evaluate every media file in the configured watch folders with these rules.
             </p>
             {confirmReprocessAll ? (
@@ -868,7 +864,7 @@ export default function EncoderSettings({
                   type="button"
                   disabled={reprocessAllActive || startingReprocessAll || !onStartReprocessAll}
                   onClick={() => void startReprocessAll()}
-                  className="rounded-md border border-amber-300/40 bg-amber-300/15 px-3 py-1.5 text-[0.75rem] font-semibold text-amber-100 transition hover:bg-amber-300/25 disabled:opacity-50"
+                  className="rounded-md border border-amber-300/40 bg-amber-300/15 px-3 py-1.5 text-[12px] font-medium text-amber-100 transition-colors hover:bg-amber-300/25 disabled:opacity-50"
                 >
                   {startingReprocessAll ? 'Starting…' : 'Confirm re-evaluate all media'}
                 </button>
@@ -876,7 +872,7 @@ export default function EncoderSettings({
                   type="button"
                   disabled={startingReprocessAll}
                   onClick={() => setConfirmReprocessAll(false)}
-                  className="rounded-md border border-white/20 bg-white/8 px-3 py-1.5 text-[0.75rem] font-semibold text-white/80 transition hover:bg-white/15 disabled:opacity-50"
+                  className="rounded-md border border-white/20 bg-white/8 px-3 py-1.5 text-[12px] font-medium text-white/80 transition-colors hover:bg-white/15 disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -887,7 +883,7 @@ export default function EncoderSettings({
                   type="button"
                   disabled={reprocessAllActive || startingReprocessAll || !onStartReprocessAll}
                   onClick={() => setConfirmReprocessAll(true)}
-                  className="rounded-md border border-amber-300/40 bg-amber-300/12 px-3 py-1.5 text-[0.75rem] font-semibold text-amber-100 transition hover:bg-amber-300/20 disabled:opacity-50"
+                  className="rounded-md border border-amber-300/40 bg-amber-300/12 px-3 py-1.5 text-[12px] font-medium text-amber-100 transition-colors hover:bg-amber-300/20 disabled:opacity-50"
                 >
                   Re-evaluate all media
                 </button>
@@ -896,7 +892,7 @@ export default function EncoderSettings({
                     type="button"
                     disabled={stoppingReprocessAll}
                     onClick={() => void stopReprocessAll()}
-                    className="rounded-md border border-red-400/30 bg-red-400/15 px-2.5 py-1.5 text-[0.75rem] font-semibold text-red-200 transition hover:bg-red-400/25 disabled:opacity-50"
+                    className="rounded-md border border-red-400/30 bg-red-400/15 px-2.5 py-1.5 text-[12px] font-medium text-red-200 transition-colors hover:bg-red-400/25 disabled:opacity-50"
                   >
                     {stoppingReprocessAll ? 'Stopping…' : 'Stop'}
                   </button>
@@ -904,7 +900,7 @@ export default function EncoderSettings({
               </div>
             )}
             {reprocessAllMessage && (
-              <p role="status" className="mt-2 text-[0.72rem] text-amber-300">
+              <p role="status" className="mt-2 text-[12px] text-amber-300">
                 {reprocessAllMessage}
               </p>
             )}
@@ -912,7 +908,7 @@ export default function EncoderSettings({
 
           <div className="rounded-xl border border-[var(--border)] bg-[rgba(0,0,0,0.2)] p-3">
             <p className="field-label text-[var(--text-secondary)]">File to test</p>
-            <label className="mt-2 block text-[0.7rem] text-[var(--text-secondary)]">
+            <label className="mt-2 block text-[12px] text-[var(--text-secondary)]">
               Search directories
               <input
                 value={directorySearch}
@@ -941,7 +937,7 @@ export default function EncoderSettings({
                 }}
               />
             </div>
-            <label className="mt-2 block text-[0.7rem] text-[var(--text-secondary)]">
+            <label className="mt-2 block text-[12px] text-[var(--text-secondary)]">
               Filter files
               <input
                 value={fileSearch}
@@ -971,14 +967,14 @@ export default function EncoderSettings({
               />
             )}
             {filesLoading && (
-              <p className="mt-1 text-[0.68rem] text-[var(--text-tertiary)]">Loading files…</p>
+              <p className="mt-1 text-[12px] text-[var(--text-tertiary)]">Loading files…</p>
             )}
             <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
                 disabled={testing || !testPath.trim()}
                 onClick={() => void runTest()}
-                className="rounded-lg border border-teal-400/25 bg-teal-400/10 px-3 py-1.5 text-[0.75rem] font-medium text-teal-300 transition hover:bg-teal-400/20 disabled:opacity-50"
+                className="rounded-lg border border-teal-400/25 bg-teal-400/10 px-3 py-1.5 text-[12px] font-medium text-teal-300 transition-colors hover:bg-teal-400/20 disabled:opacity-50"
               >
                 {testing ? 'Testing…' : 'Test file'}
               </button>
@@ -986,28 +982,28 @@ export default function EncoderSettings({
                 type="button"
                 disabled={reprocessing || !testPath.trim()}
                 onClick={() => void reprocess()}
-                className="rounded-lg border border-white/10 bg-white/4 px-3 py-1.5 text-[0.75rem] text-[var(--text-secondary)] transition hover:text-white disabled:opacity-50"
+                className="rounded-lg border border-white/10 bg-white/4 px-3 py-1.5 text-[12px] text-[var(--text-secondary)] transition-colors hover:text-white disabled:opacity-50"
               >
                 {reprocessing ? 'Reprocessing…' : 'Reprocess file'}
               </button>
             </div>
 
             {testResult && (
-              <div className="mt-3 space-y-1 text-[0.72rem] text-[var(--text-secondary)]">
+              <div className="mt-3 space-y-1 text-[12px] text-[var(--text-secondary)]">
                 <p>
                   Matched: {testResult.matched_rule ?? 'Fallback'} → {testResult.target}
                 </p>
                 <p>Evaluated: {testResult.evaluated.join(', ') || 'None'}</p>
                 <p>Not evaluated: {testResult.not_evaluated.join(', ') || 'None'}</p>
                 {Object.keys(testResult.facts).length > 0 && (
-                  <pre className="overflow-x-auto rounded-lg bg-black/15 p-2 text-[0.66rem]">
+                  <pre className="overflow-x-auto rounded-lg bg-black/15 p-2 text-[12px]">
                     {JSON.stringify(testResult.facts, null, 2)}
                   </pre>
                 )}
               </div>
             )}
             {reprocessMessage && (
-              <p role="status" className="mt-2 text-[0.72rem] text-teal-300">
+              <p role="status" className="mt-2 text-[12px] text-teal-300">
                 {reprocessMessage}
               </p>
             )}

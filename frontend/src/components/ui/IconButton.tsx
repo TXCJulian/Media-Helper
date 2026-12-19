@@ -32,7 +32,7 @@ export default function IconButton({
       ? 'hover:bg-red-500/10 hover:text-red-400'
       : tone === 'accent'
         ? accentClass
-        : 'hover:bg-white/8 hover:text-[var(--text-primary)]'
+        : 'hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-primary)]'
   return (
     <button
       type="button"
@@ -40,8 +40,8 @@ export default function IconButton({
       disabled={disabled}
       aria-label={label}
       title={label}
-      className={`rounded-md p-1.5 transition ${
-        disabled ? 'cursor-not-allowed text-white/10' : `text-white/25 ${hover}`
+      className={`rounded-md p-1.5 transition-colors ${
+        disabled ? 'cursor-not-allowed text-white/15' : `text-[var(--text-tertiary)] ${hover}`
       }`}
     >
       {children}

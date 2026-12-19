@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ChevronDownIcon, CloseIcon, RefreshIcon } from '@/components/ui/icons'
 import type { DirectoryEntry } from '@/types'
 
 interface DirectorySelectProps {
@@ -17,14 +18,12 @@ interface DirectorySelectProps {
 }
 
 const focusClasses = {
-  blue: 'border-[var(--accent)] shadow-[0_0_0_3px_var(--accent-glow),0_0_20px_rgba(59,130,246,0.08)]',
-  indigo:
-    'border-[var(--accent-2)] shadow-[0_0_0_3px_var(--accent-2-glow),0_0_20px_rgba(168,85,247,0.08)]',
-  rose: 'border-[var(--accent-3)] shadow-[0_0_0_3px_var(--accent-3-glow),0_0_20px_rgba(244,114,182,0.08)]',
-  emerald:
-    'border-[var(--accent-4)] shadow-[0_0_0_3px_var(--accent-4-glow),0_0_20px_rgba(52,211,153,0.08)]',
-  cyan: 'border-[var(--accent-6)] shadow-[0_0_0_3px_var(--accent-6-glow),0_0_20px_rgba(34,211,238,0.08)]',
-  teal: 'border-[var(--accent-5)] shadow-[0_0_0_3px_var(--accent-5-glow),0_0_20px_rgba(45,212,191,0.08)]',
+  blue: 'border-[var(--accent)] shadow-[0_0_0_3px_var(--accent-glow)]',
+  indigo: 'border-[var(--accent-2)] shadow-[0_0_0_3px_var(--accent-2-glow)]',
+  rose: 'border-[var(--accent-3)] shadow-[0_0_0_3px_var(--accent-3-glow)]',
+  emerald: 'border-[var(--accent-4)] shadow-[0_0_0_3px_var(--accent-4-glow)]',
+  cyan: 'border-[var(--accent-6)] shadow-[0_0_0_3px_var(--accent-6-glow)]',
+  teal: 'border-[var(--accent-5)] shadow-[0_0_0_3px_var(--accent-5-glow)]',
 }
 
 const selectedTextClasses = {
@@ -128,14 +127,12 @@ export default function DirectorySelect({
   }
 
   const displayValue =
-    value || (directories.length > 0 ? 'Select directory...' : 'No directories found')
+    value || (directories.length > 0 ? 'Select a directory' : 'No directories found')
 
   return (
     <div className="flex items-end gap-2">
       <div className="mb-0 min-w-0 flex-1">
-        <label className="mb-[0.35rem] block text-[0.78rem] font-medium tracking-[0.005em] text-[var(--text-secondary)]">
-          Directory
-        </label>
+        <label className="field-label">Directory</label>
         <div ref={containerRef} className="relative">
           {/* Trigger button */}
           <button
@@ -156,7 +153,7 @@ export default function DirectorySelect({
             }}
             onKeyDown={handleKeyDown}
             disabled={disabled || isLoading}
-            className={`flex h-[42px] w-full cursor-pointer items-center rounded-[10px] border bg-[var(--bg-input)] pr-9 pl-[0.85rem] text-left font-[Geist,sans-serif] text-[0.875rem] outline-none transition-all duration-250 ${
+            className={`flex h-10 w-full cursor-pointer items-center rounded-lg border bg-[var(--bg-input)] pr-9 pl-3 text-left font-[Geist,sans-serif] text-sm outline-none transition-colors duration-150 ${
               disabled || isLoading ? 'cursor-not-allowed opacity-50' : ''
             } ${
               isOpen
@@ -173,20 +170,18 @@ export default function DirectorySelect({
               <span className="mr-1 shrink-0 pl-3 text-xs text-[var(--text-tertiary)]">{base}</span>
             )}
             {/* Caret */}
-            <svg
-              className={`pointer-events-none absolute right-[0.85rem] h-3 w-3 text-[var(--text-secondary)] transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
-              viewBox="0 0 16 16"
-              fill="currentColor"
+            <span
+              className={`pointer-events-none absolute right-3 flex text-[var(--text-tertiary)] transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
             >
-              <path d="M8 11L3 6h10z" />
-            </svg>
+              <ChevronDownIcon size={16} />
+            </span>
           </button>
 
           {/* Dropdown panel */}
           {isOpen && directories.length > 0 && (
             <div
               ref={listRef}
-              className="absolute z-50 mt-[6px] max-h-[240px] w-full overflow-y-auto rounded-[10px] border border-[var(--glass-border)] bg-[#141420] p-[4px] shadow-[0_8px_32px_rgba(0,0,0,0.5),0_0_0_1px_rgba(255,255,255,0.06)]"
+              className="absolute z-50 mt-2 max-h-[240px] w-full overflow-y-auto rounded-lg border border-[var(--glass-border)] bg-[var(--bg-raised)] p-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)]"
               role="listbox"
             >
               {directories.map((dir, i) => {
@@ -199,7 +194,7 @@ export default function DirectorySelect({
                     aria-selected={isSelected}
                     onClick={() => handleSelect(dir)}
                     onMouseEnter={() => setFocusedIndex(i)}
-                    className={`flex cursor-pointer items-center rounded-lg px-[0.75rem] py-[0.5rem] text-[0.84rem] transition-colors duration-100 ${
+                    className={`flex cursor-pointer items-center rounded-lg px-3 py-2 text-[13px] transition-colors duration-100 ${
                       isSelected
                         ? `${selectedTextClasses[color]} font-medium`
                         : 'text-[var(--text-primary)]'
@@ -223,9 +218,9 @@ export default function DirectorySelect({
         onClick={onRefresh}
         disabled={disabled || isLoading}
         title="Refresh"
-        className="flex h-[42px] w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--bg-input)] text-base text-[var(--text-secondary)] transition-all duration-200 hover:border-[var(--glass-border-hover)] hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+        className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--glass-border-hover)] hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
       >
-        {isLoading ? <span className="spinner-sm" /> : '↻'}
+        {isLoading ? <span className="spinner-sm" /> : <RefreshIcon size={16} />}
       </button>
       {onClear && (
         <button
@@ -234,9 +229,9 @@ export default function DirectorySelect({
           disabled={disabled || isLoading || !value}
           aria-label="Clear directory"
           title="Clear directory"
-          className="flex h-[42px] w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--bg-input)] text-base text-[var(--text-secondary)] transition-all duration-200 hover:border-red-500/30 hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] transition-colors duration-150 hover:border-red-500/30 hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          ×
+          <CloseIcon size={16} />
         </button>
       )}
     </div>

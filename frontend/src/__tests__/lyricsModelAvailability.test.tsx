@@ -59,7 +59,7 @@ describe('LyricsPanel model availability', () => {
     const submit = screen.getByRole('button', { name: 'Transcribe' }) as HTMLButtonElement
     expect(submit.disabled).toBe(true)
 
-    fireEvent.click(screen.getByRole('button', { name: /Advanced Options/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Advanced options/ }))
     const activeModel = screen.getByRole('radio', { name: 'Turbo' }) as HTMLButtonElement
     expect(activeModel.disabled).toBe(true)
     expect(activeModel.title).toContain("Doesn't fit in the available VRAM")

@@ -91,7 +91,7 @@ function responseFor(url: string, jobs: EncoderJob[] = []): Response {
     return jsonResponse({ rules: [], fallback: 'skip' })
   }
   if (url.includes('/encoder/jobs')) return jsonResponse(jobs)
-  // Opening the Watch Folders or Rules section loads directories after a 180ms debounce.
+  // Opening the Watch folders or Rules section loads directories after a 180ms debounce.
   if (url.includes('/encoder/directories')) return jsonResponse({ directories: [] })
   throw new Error(`Unexpected request: ${url}`)
 }
@@ -345,7 +345,7 @@ describe('EncoderPanel', () => {
         }),
       ),
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Watch Folders' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Watch folders' }))
     expect((await screen.findByLabelText('Watch folder 1')).getAttribute('value')).toBe(
       '/media/Updated',
     )
@@ -395,7 +395,7 @@ describe('EncoderPanel', () => {
       ),
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Watch Folders' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Watch folders' }))
     expect((await screen.findByLabelText('Watch folder 1')).getAttribute('value')).toBe(
       '/media/Settings-refreshed',
     )
@@ -443,7 +443,7 @@ describe('EncoderPanel', () => {
       ),
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Watch Folders' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Watch folders' }))
     expect((await screen.findByLabelText('Watch folder 1')).getAttribute('value')).toBe(
       '/media/Delete-refreshed',
     )

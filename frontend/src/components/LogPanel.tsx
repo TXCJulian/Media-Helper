@@ -1,36 +1,24 @@
 import { useEffect, useRef } from 'react'
+import { TerminalIcon } from '@/components/ui/icons'
 
 interface LogPanelProps {
   log: string[]
   error: string
   hasStarted: boolean
-  color?: 'blue' | 'indigo' | 'rose' | 'emerald'
   idleMessage?: string
   /** Grow to fill a flex column instead of the default 420px-capped block. */
   fill?: boolean
-}
-
-const iconColorClass = {
-  blue: 'text-[var(--accent)]',
-  indigo: 'text-[var(--accent-2)]',
-  rose: 'text-[var(--accent-3)]',
-  emerald: 'text-[var(--accent-4)]',
-}
-
-const activeTextClass = {
-  blue: 'text-[var(--accent-light)]',
-  indigo: 'text-[var(--accent-2)]',
-  rose: 'text-[var(--accent-3)]',
-  emerald: 'text-[var(--accent-4)]',
+  /** Sit in PanelLayout's side column: no top margin, taller body. */
+  aside?: boolean
 }
 
 export default function LogPanel({
   log,
   error,
   hasStarted,
-  color = 'blue',
-  idleMessage = 'Ready...',
+  idleMessage = 'Nothing has run yet',
   fill = false,
+  aside = false,
 }: LogPanelProps) {
   const bodyRef = useRef<HTMLDivElement>(null)
 
@@ -44,37 +32,36 @@ export default function LogPanel({
   const displayText = error ? `Error: ${error}` : text
   const isIdle = !error && log.length === 0 && !hasStarted
 
+  const rootClass = fill
+    ? 'glass flex min-h-[96px] flex-1 flex-col overflow-hidden'
+    : aside
+      ? 'glass overflow-hidden'
+      : 'glass mt-6 overflow-hidden'
+  const bodyClass = fill
+    ? 'min-h-0 flex-1'
+    : aside
+      ? 'min-h-[240px] max-h-[calc(100vh-160px)]'
+      : 'max-h-[420px]'
+
   return (
-    <div
-      className={
-        fill
-          ? 'glass flex min-h-[96px] flex-1 flex-col overflow-hidden'
-          : 'glass mt-6 overflow-hidden'
-      }
-    >
-      <div className="flex items-center gap-[0.6rem] border-b border-[var(--border)] px-5 py-[0.65rem]">
-        <span className={`text-[0.75rem] ${iconColorClass[color]}`}>▸</span>
-        <span className="text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--text-tertiary)]">
-          Output
+    <div className={rootClass}>
+      <div className="flex h-11 items-center gap-2 border-b border-[var(--border)] px-4 text-[13px] font-medium">
+        <span className="text-[var(--text-tertiary)]">
+          <TerminalIcon size={16} />
         </span>
+        Output
       </div>
-      <div
-        ref={bodyRef}
-        className={`${fill ? 'min-h-0 flex-1' : 'max-h-[420px]'} overflow-auto bg-[rgba(0,0,0,0.25)] px-5 py-4`}
-      >
+      <div ref={bodyRef} className={`${bodyClass} overflow-auto bg-[var(--bg-deep)] px-4 py-3`}>
         <pre
-          className={`font-[JetBrains_Mono,monospace] text-[0.78rem] leading-[1.7] whitespace-pre ${
+          className={`font-[JetBrains_Mono,monospace] text-[12.5px] leading-5 whitespace-pre ${
             error
-              ? 'text-[var(--error)]'
+              ? 'text-red-300'
               : isIdle
                 ? 'text-[var(--text-tertiary)]'
-                : activeTextClass[color]
+                : 'text-[var(--text-primary)]'
           }`}
         >
           {displayText}
-          {isIdle && (
-            <span className="ml-[2px] inline-block h-[1.1em] w-[7px] animate-[blink_1s_step-end_infinite] bg-[var(--text-tertiary)] align-text-bottom" />
-          )}
         </pre>
       </div>
     </div>

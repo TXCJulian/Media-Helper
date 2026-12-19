@@ -18,6 +18,7 @@ import {
   startDownloadJob,
 } from '@/lib/api'
 import type { DirectoryEntry, DownloadForm, DownloaderStatus } from '@/types'
+import { ChevronRightIcon } from '@/components/ui/icons'
 
 const STORAGE_KEY = 'downloader-settings'
 
@@ -233,7 +234,7 @@ export default function DownloaderPanel({
               onChange={(e) => patchForm({ url: e.target.value })}
               className="input-field input-cyan min-h-[76px] resize-y leading-relaxed"
             />
-            <p className="text-[0.72rem] text-[var(--text-tertiary)]">
+            <p className="text-[12px] text-[var(--text-tertiary)]">
               Paste or enter one link per line, then select Download.
             </p>
             <button type="button" onClick={() => void submit()} className="btn-submit btn-cyan">
@@ -247,10 +248,10 @@ export default function DownloaderPanel({
             className="mb-6 flex items-center justify-between rounded-lg border border-red-500/15 bg-red-500/[0.06] px-4 py-2.5"
             role="alert"
           >
-            <p className="text-[0.8rem] text-red-400">{localError || error}</p>
+            <p className="text-[13px] text-red-400">{localError || error}</p>
             <button
               type="button"
-              className="ml-3 shrink-0 text-[0.7rem] text-red-400/50"
+              className="ml-3 shrink-0 text-[12px] text-red-400/50"
               onClick={() => {
                 setLocalError('')
                 onError('')
@@ -279,7 +280,7 @@ export default function DownloaderPanel({
 
         <FormSection label="Cookies">
           <div className="flex flex-wrap items-center gap-3">
-            <label className="cursor-pointer rounded-lg border border-[var(--glass-border)] bg-[var(--bg-glass)] px-3 py-1.5 text-[0.8rem] text-[var(--text-secondary)] transition-all hover:border-[var(--glass-border-hover)] hover:text-[var(--text-primary)]">
+            <label className="cursor-pointer rounded-lg border border-[var(--glass-border)] bg-[var(--bg-glass)] px-3 py-1.5 text-[13px] text-[var(--text-secondary)] transition-colors hover:border-[var(--glass-border-hover)] hover:text-[var(--text-primary)]">
               Upload cookies.txt
               <input
                 type="file"
@@ -300,12 +301,12 @@ export default function DownloaderPanel({
                 onClick={() =>
                   void guard(deleteCookies().then(refreshStatus), 'Failed to delete cookies')
                 }
-                className="rounded-lg border border-red-500/20 px-3 py-1.5 text-[0.8rem] text-red-400 transition-all hover:bg-red-500/10"
+                className="rounded-lg border border-red-500/20 px-3 py-1.5 text-[13px] text-red-400 transition-colors hover:bg-red-500/10"
               >
                 Remove
               </button>
             )}
-            <span className="text-[0.75rem] text-[var(--text-tertiary)]">
+            <span className="text-[12px] text-[var(--text-tertiary)]">
               {status?.cookies_present ? 'cookies.txt loaded' : 'No cookies configured'}
             </span>
           </div>
@@ -325,7 +326,7 @@ export default function DownloaderPanel({
                 />
               ))
             ) : (
-              <p className="rounded-[14px] border border-white/6 bg-white/[0.02] py-5 text-center text-[0.8rem] text-[var(--text-tertiary)]">
+              <p className="rounded-[14px] border border-white/6 bg-white/[0.02] py-5 text-center text-[13px] text-[var(--text-tertiary)]">
                 Nothing downloading right now.
               </p>
             )}
@@ -336,10 +337,12 @@ export default function DownloaderPanel({
           <button
             type="button"
             onClick={() => setHistoryOpen((o) => !o)}
-            className={`flex w-full cursor-pointer items-center gap-2 border border-[var(--glass-border)] bg-[var(--glass-bg)] px-4 py-2.5 text-left text-[0.8rem] font-medium text-white/70 backdrop-blur-sm transition hover:border-cyan-400/30 hover:text-white/90 ${historyOpen ? 'rounded-t-xl' : 'rounded-xl'}`}
+            className={`flex w-full cursor-pointer items-center gap-2 border border-[var(--glass-border)] bg-[var(--bg-glass)] px-4 py-2.5 text-left text-[13px] font-medium text-white/70 backdrop-blur-sm transition-colors hover:border-cyan-400/30 hover:text-white/90 ${historyOpen ? 'rounded-t-xl' : 'rounded-xl'}`}
           >
-            <span className={`inline-block transition-transform ${historyOpen ? 'rotate-90' : ''}`}>
-              &#9654;
+            <span
+              className={`flex text-[var(--text-tertiary)] transition-transform duration-150 ${historyOpen ? 'rotate-90' : ''}`}
+            >
+              <ChevronRightIcon size={16} />
             </span>
             History {history.length > 0 && `(${history.length})`}
           </button>
@@ -358,7 +361,7 @@ export default function DownloaderPanel({
                   />
                 ))
               ) : (
-                <p className="rounded-[14px] border border-white/6 bg-white/[0.02] py-5 text-center text-[0.82rem] text-[var(--text-tertiary)]">
+                <p className="rounded-[14px] border border-white/6 bg-white/[0.02] py-5 text-center text-[13px] text-[var(--text-tertiary)]">
                   Finished downloads will be listed here.
                 </p>
               )}
@@ -367,10 +370,10 @@ export default function DownloaderPanel({
         </div>
 
         <div className="flex items-center justify-center">
-          <div className="inline-flex items-center gap-3 rounded-full border border-white/6 bg-white/[0.03] px-5 py-2 text-[0.72rem] text-[var(--text-tertiary)]">
-            <span>yt-dlp {status?.yt_dlp_version ?? '...'}</span>
+          <div className="inline-flex items-center gap-3 rounded-full border border-white/6 bg-white/[0.03] px-5 py-2 text-[12px] text-[var(--text-tertiary)]">
+            <span>yt-dlp {status?.yt_dlp_version ?? '…'}</span>
             <span className="text-white/10">·</span>
-            <span>{connected ? 'Live' : 'Reconnecting...'}</span>
+            <span>{connected ? 'Live' : 'Reconnecting…'}</span>
             <span className="text-white/10">·</span>
             <span>Queue: {status?.queue_depth ?? 0}</span>
           </div>

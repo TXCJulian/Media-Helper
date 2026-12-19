@@ -1,8 +1,9 @@
 /**
- * Line icons shared by the cutter's and the downloader's job cards.
+ * The app's one line icon set (lucide geometry, 1.5 stroke).
  *
  * Same 24-viewport stroke geometry everywhere, so "delete this job" looks
- * identical no matter which feature the job belongs to.
+ * identical no matter which feature the job belongs to, and the shell's
+ * navigation and tool icons sit in the same family.
  */
 
 interface IconProps {
@@ -17,7 +18,7 @@ function Svg({ size = 16, children }: IconProps & { children: React.ReactNode })
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2"
+      strokeWidth="1.5"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -100,6 +101,130 @@ export function LogIcon({ size }: IconProps) {
       <path d="M14 2v6h6" />
       <path d="M8 13h8" />
       <path d="M8 17h5" />
+    </Svg>
+  )
+}
+
+export function TvIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <rect width="20" height="15" x="2" y="7" rx="2" />
+      <polyline points="17 2 12 7 7 2" />
+    </Svg>
+  )
+}
+
+export function MusicIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <path d="M9 18V5l12-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="16" r="3" />
+    </Svg>
+  )
+}
+
+export function DownloadIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="7 10 12 15 17 10" />
+      <line x1="12" x2="12" y1="15" y2="3" />
+    </Svg>
+  )
+}
+
+export function MicIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+      <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+      <line x1="12" x2="12" y1="19" y2="22" />
+    </Svg>
+  )
+}
+
+export function ScissorsIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <circle cx="6" cy="6" r="3" />
+      <path d="M8.12 8.12 12 12" />
+      <path d="M20 4 8.12 15.88" />
+      <circle cx="6" cy="18" r="3" />
+      <path d="M14.8 14.8 20 20" />
+    </Svg>
+  )
+}
+
+export function DiscIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <circle cx="12" cy="12" r="10" />
+      <circle cx="12" cy="12" r="2" />
+    </Svg>
+  )
+}
+
+export function ArrowLeftIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <path d="m12 19-7-7 7-7" />
+      <path d="M19 12H5" />
+    </Svg>
+  )
+}
+
+export function ChevronRightIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <path d="m9 18 6-6-6-6" />
+    </Svg>
+  )
+}
+
+export function ChevronDownIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <path d="m6 9 6 6 6-6" />
+    </Svg>
+  )
+}
+
+export function RefreshIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+      <path d="M21 3v5h-5" />
+      <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+      <path d="M8 16H3v5" />
+    </Svg>
+  )
+}
+
+export function CloseIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </Svg>
+  )
+}
+
+export function TerminalIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <polyline points="4 17 10 11 4 5" />
+      <line x1="12" x2="20" y1="19" y2="19" />
+    </Svg>
+  )
+}
+
+export function AlertIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+      <path d="M12 9v4" />
+      <path d="M12 17h.01" />
     </Svg>
   )
 }

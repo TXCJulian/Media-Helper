@@ -42,10 +42,13 @@ export default function Login({ onSuccess }: LoginProps) {
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4">
-      <div className="glass-strong w-full max-w-sm p-8">
-        <h1 className="mb-6 text-center text-xl font-semibold tracking-tight">Media Renamer</h1>
+      <div className="glass-strong w-full max-w-sm p-6">
+        <h1 className="text-xl leading-7 font-medium">Media Helper</h1>
+        <p className="mt-1 mb-6 text-[13px] text-[var(--text-secondary)]">
+          Sign in to manage your library
+        </p>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-3">
           <input
             type="text"
             placeholder="Username"
@@ -53,7 +56,7 @@ export default function Login({ onSuccess }: LoginProps) {
             onChange={(e) => setUsername(e.target.value)}
             autoComplete="username"
             autoFocus
-            className="w-full rounded-lg border border-[var(--glass-border)] bg-[var(--bg-glass)] px-4 py-2.5 text-sm text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
+            className="input-field input-blue"
           />
           <input
             type="password"
@@ -61,17 +64,21 @@ export default function Login({ onSuccess }: LoginProps) {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="current-password"
-            className="w-full rounded-lg border border-[var(--glass-border)] bg-[var(--bg-glass)] px-4 py-2.5 text-sm text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
+            className="input-field input-blue"
           />
 
-          {error && <p className="text-center text-sm text-[var(--error)]">{error}</p>}
+          {error && (
+            <p role="alert" className="text-[13px] text-red-300">
+              {error}
+            </p>
+          )}
 
           <button
             type="submit"
             disabled={loading || !username || !password}
-            className="mt-1 w-full cursor-pointer rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="mt-1 h-10 w-full cursor-pointer rounded-lg bg-[var(--text-primary)] px-4 text-sm font-medium text-[var(--bg-base)] transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {loading ? 'Signing in...' : 'Sign in'}
+            {loading ? 'Signing in' : 'Sign in'}
           </button>
         </form>
       </div>

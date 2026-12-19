@@ -79,7 +79,7 @@ it('remembers the loudness normalization preference across page loads', async ()
   render(createElement(DownloaderPanel, { onError: vi.fn(), onBack: vi.fn(), error: '' }))
   await waitFor(() => expect(api.fetchDownloadDirectories).toHaveBeenCalled())
 
-  fireEvent.click(screen.getByText('Advanced Options'))
+  fireEvent.click(screen.getByText('Advanced options'))
   fireEvent.click(screen.getByRole('switch', { name: /normalize loudness/i }))
 
   await waitFor(() => {
