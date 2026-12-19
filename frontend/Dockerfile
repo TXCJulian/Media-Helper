@@ -14,6 +14,7 @@ RUN node scripts/collect-licenses.mjs /app/dist/third-party-licenses
 
 # 2. Runtime Stage
 FROM nginx:1.31-alpine-slim
+RUN apk upgrade --no-cache
 
 LABEL org.opencontainers.image.source="https://github.com/TXCJulian/Media-Helper" \
       org.opencontainers.image.documentation="https://github.com/TXCJulian/Media-Helper/blob/master/frontend/THIRD_PARTY_NOTICES.md"

@@ -1,6 +1,34 @@
-# uv is only used to export the lock; its image is a stage so Dependabot can bump it.
+# uv is only used in the build stage; its image is a stage so Dependabot can bump it.
 FROM ghcr.io/astral-sh/uv:0.13.15 AS uv
 
+# Deno is the JavaScript runtime yt-dlp enables by default for YouTube's
+# challenges (via yt-dlp-ejs); the image holds just the static binary.
+FROM denoland/deno:bin-2.9.9 AS deno
+
+# 1. Build stage: compilers and uv stay here, only /opt/venv is carried over.
+# Same base as the runtime stage, so the venv's interpreter path and ABI match.
+FROM python:3.15-slim-trixie AS builder
+
+RUN set -e; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends build-essential; \
+    rm -rf /var/lib/apt/lists/*
+
+# Install exactly the versions (and hashes) in uv.lock into /opt/venv, using the
+# base image's interpreter. Bytecode is compiled here, as pip used to do.
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_PYTHON=/usr/local/bin/python3 \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
+
+WORKDIR /build
+COPY pyproject.toml uv.lock ./
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --no-install-project
+
+# 2. Runtime stage
 FROM python:3.15-slim-trixie
 
 LABEL org.opencontainers.image.source="https://github.com/TXCJulian/Media-Helper" \
@@ -19,30 +47,35 @@ WORKDIR /backend
 # Ice/Rocket Lake), and its iHD driver is built without the non-free kernels.
 # Those older iGPUs are detected as VAAPI instead and still encode on the GPU.
 RUN set -e; \
+    export DEBIAN_FRONTEND=noninteractive; \
     apt-get update; \
     gpu_packages="mesa-va-drivers"; \
     if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
       gpu_packages="$gpu_packages intel-media-va-driver i965-va-driver libmfx-gen1.2"; \
     fi; \
-    apt-get install -y --no-install-recommends build-essential ca-certificates curl nodejs ffmpeg $gpu_packages; \
+    apt-get upgrade -y; \
+    apt-get install -y --no-install-recommends ca-certificates ffmpeg $gpu_packages; \
     rm -rf /var/lib/apt/lists/*
 
-# Install exactly the versions (and hashes) in uv.lock. uv is bind-mounted only
-# for the export, so it does not end up in the image.
-COPY pyproject.toml uv.lock ./
-RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
-    uv export --frozen --no-dev --format requirements-txt --output-file /tmp/requirements.txt \
-    && pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt \
-    && rm /tmp/requirements.txt
+# The base image's pip is never used at runtime (the venv is built by uv), and
+# its vendored SBOM gets the image flagged for components pip itself bundles.
+RUN python -m pip uninstall -y pip
 
-COPY collect_licenses.py /usr/local/bin/collect_licenses.py
+COPY --from=builder /opt/venv /opt/venv
+COPY --from=deno /deno /usr/local/bin/deno
+ENV PATH="/opt/venv/bin:$PATH"
+
 # set -e makes a missing ffmpeg or copyright copy fail the build instead of
-# shipping an incomplete inventory. Copyright files are looked up per installed
-# package and copied with -L, because many lib* packages symlink their
-# /usr/share/doc/<pkg> directory (or the copyright file) to another package's.
-RUN set -e; \
+# shipping an incomplete inventory. The Python inventory covers the venv and the
+# base image's own site-packages; the script is bind-mounted, not left in a layer.
+# Copyright files are looked up per installed package and copied with -L,
+# because many lib* packages symlink their /usr/share/doc/<pkg> directory (or
+# the copyright file) to another package's.
+RUN --mount=type=bind,source=collect_licenses.py,target=/tmp/collect_licenses.py \
+    set -e; \
     licenses=/usr/share/licenses/media-helper; \
-    python /usr/local/bin/collect_licenses.py "$licenses/python"; \
+    venv_site=$(/opt/venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))'); \
+    PYTHONPATH="$venv_site" /usr/local/bin/python /tmp/collect_licenses.py "$licenses/python"; \
     mkdir -p "$licenses/system"; \
     dpkg-query -W -f='${binary:Package}\n' | while read -r package; do \
       name=${package%%:*}; \
