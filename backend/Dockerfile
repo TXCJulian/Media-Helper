@@ -1,5 +1,5 @@
 # uv is only used in the build stage; its image is a stage so Dependabot can bump it.
-FROM ghcr.io/astral-sh/uv:0.13.15 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
 # Deno is the JavaScript runtime yt-dlp enables by default for YouTube's
 # challenges (via yt-dlp-ejs); the image holds just the static binary.
