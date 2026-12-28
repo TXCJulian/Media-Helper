@@ -3,7 +3,7 @@ FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
 # Deno is the JavaScript runtime yt-dlp enables by default for YouTube's
 # challenges (via yt-dlp-ejs); the image holds just the static binary.
-FROM denoland/deno:bin-2.9.9 AS deno
+FROM denoland/deno:bin-2.9.10 AS deno
 
 # 1. Build stage: compilers and uv stay here, only /opt/venv is carried over.
 # Same base as the runtime stage, so the venv's interpreter path and ABI match.
