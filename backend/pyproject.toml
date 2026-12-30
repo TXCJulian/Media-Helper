@@ -6,7 +6,7 @@ requires-python = ">=3.15"
 dependencies = [
     "fastapi[standard]==0.168.5",
     "uvicorn[standard]==0.58.0",
-    "python-dotenv==1.2.4",
+    "python-dotenv==1.2.5",
     "requests==2.34.2",
     "watchdog==7.1.1",
     "mutagen==1.48.1",
